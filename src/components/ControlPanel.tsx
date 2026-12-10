@@ -60,7 +60,8 @@ export function ControlPanel({ colour, opacity, debug, mode, setMode, setColour,
       {mode !== 'solid' && mode !== 'rainbow' ? <div className="style-preview">
         <img src={import.meta.env.BASE_URL + 'assets/' + mode + '-preview.webp'} alt={previewAlt[mode]}/>
         <p className="mono">{mode === 'cyberpunk' ? 'Cyan & magenta edge lighting' : mode === 'pixel' ? '24-colour dithered pixel grid' : styleStatus}</p>
-        {mode === 'anime' && <p>AnimeGANv2 · 8.6 MB on first use. <a href="https://github.com/TachibanaYoshino/AnimeGANv2#license" target="_blank" rel="noreferrer">Model terms</a></p>}
+        {mode === 'anime' && <p>AnimeGANv2 by Xin Chen · 8.6 MB on first use. Non-commercial use only without separate permission. <a href="https://github.com/TachibanaYoshino/AnimeGANv2#license" target="_blank" rel="noreferrer">Author’s terms</a></p>}
+        {(mode === 'anime' || mode === 'mosaic' || mode === 'candy') && <p><a href={import.meta.env.BASE_URL + 'models/STYLE-NOTICES.txt'} target="_blank" rel="noreferrer">Model licenses and credits</a></p>}
       </div> : <div className="colour-control">
         <label className="control-label" htmlFor="fill-colour">Fill colour</label>
         <div className="colour-input">

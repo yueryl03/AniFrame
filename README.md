@@ -26,6 +26,13 @@ For a phone or tablet, serve the app over HTTPS. Desktop loopback addresses such
 
 The tracking status panel distinguishes no hands, one hand and two hands awaiting a framing pose. It reports polygon type and visible bounding dimensions in source pixels when a frame is active. Viewfinder FPS measures processed camera frames per second. The style panel separately counts distinct inference results actually drawn per second.
 
+## Verify an HTTPS preview on iPhone
+
+1. Open the preview link directly in Safari. Tap **Start camera** and deny access once. Check the permission message. In Safari’s settings for this website, change Camera to Ask or Allow, then start again. If you select Ask, allow the next prompt.
+2. Hold both open palms towards the camera until **Frame detected** appears. Switch between the front and rear cameras, rotate the phone, and check that only the framed region changes. Stop the camera, check that capture ends, then restart it.
+3. Use a similar hand position for each effect. Start with **Solid colour**, then select **Anime**, **Mosaic** and **Candy**. For each neural style, time the first visible change inside the frame. Once it appears, hold the frame for 30 seconds and note the usual viewfinder FPS, style FPS and displayed backend. A second person or a phone stand can help keep the frame steady.
+4. Reload the same URL and try Anime again. Open **Model licenses and credits** in the effect panel to check the published notices. Report the iPhone model, iOS version, timing and FPS for each style, and any permission or rendering issue. Camera images are unnecessary.
+
 ## Source layout
 
 ```text

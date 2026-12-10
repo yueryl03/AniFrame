@@ -1,10 +1,32 @@
 AniFrame neural styles
 
+AnimeGANv2 Shinkai
+
+The Anime effect uses Xin Chen's unmodified Shinkai_53.onnx checkpoint.
+The author makes AnimeGANv2 available for non-commercial use. Commercial use
+requires separate authorization from the author. AniFrame downloads this
+checkpoint from the author's repository when the effect is first used.
+
+Author's license terms
+https://github.com/TachibanaYoshino/AnimeGANv2#license
+
+Checkpoint at revision 724b5ce75185c2e838d30c9077dbb967ab034254
+https://github.com/TachibanaYoshino/AnimeGANv2/blob/724b5ce75185c2e838d30c9077dbb967ab034254/pb_and_onnx_model/Shinkai_53.onnx
+
+Verified SHA-256
+Shinkai_53.onnx  4b57475c2bdc71348a52e6d495abc9e346242619fdb0e519a2957c7c7885c4bb
+
+Mosaic and Candy
+
 Mosaic and Candy are Fast Neural Style Transfer models from the ONNX Model Zoo,
 converted from the PyTorch examples. The upstream model guide credits Jennifer
 Wang as a contributor. The model guide specifies BSD-3-Clause and the Hugging
 Face model cards also carry the repository's Apache-2.0 metadata. Both notices
 are included with this distribution.
+
+Bundled license files (in the same directory)
+PyTorch-BSD-3-Clause.txt
+ONNX-Apache-2.0.txt
 
 https://github.com/onnx/models/tree/main/validated/vision/style_transfer/fast_neural_style
 https://github.com/pytorch/examples/tree/main/fast_neural_style
