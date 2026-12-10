@@ -121,7 +121,7 @@ export class CameraSession {
         const hands = detection?.landmarks ?? []
         const aspect = video.videoWidth / video.videoHeight
         const candidate = this.recognizer.recognize(hands, aspect, detection?.worldLandmarks, detection?.handedness)
-        const roi = this.tracker.update(candidate, now, aspect, hands.length < 2)
+        const roi = this.tracker.update(candidate, now, aspect, detection)
         this.renderer.render(roi, hands, settings.mirrored, settings.debug, settings, now)
         this.frameCount++
         if (now - this.fpsSince >= 1000) {
@@ -132,7 +132,7 @@ export class CameraSession {
         // React gets changed telemetry at up to 8 Hz. Pixels always render at frame rate.
         if (now - this.lastReport >= 125) {
           this.lastReport = now
-          const tracking: Tracking = this.trackingFailed ? 'unavailable' : roi ? 'framed' : candidate ? 'holding' : 'searching'
+          const tracking: Tracking = this.trackingFailed ? 'unavailable' : roi ? 'framed' : this.tracker.holding ? 'holding' : 'searching'
           const info = { tracking, hands: hands.length, fps: this.fps, styleStatus: this.renderer.effect.status,
             region: roi ? regionNames[roi.shape] + ' · ' + Math.round(roi.width * video.videoWidth) + ' × ' + Math.round(roi.height * video.videoHeight) : '—' }
           const old = this.lastTelemetry

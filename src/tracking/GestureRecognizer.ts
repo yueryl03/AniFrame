@@ -19,9 +19,13 @@ function cosine(a: Point, b: Point) {
 
 function finger(h: readonly Joint[], base: number) {
   const [a, b, c, tip] = h.slice(base, base + 4)
-  const length = boneLength(a, b) + boneLength(b, c) + boneLength(c, tip)
+  const proximal = boneLength(a, b), distal = boneLength(b, tip)
+  const length = proximal + boneLength(b, c) + boneLength(c, tip)
   const reach = boneLength(a, tip)
-  return { reach, straightness: length > 0 ? reach / length : 0 }
+  // Dot product of the first phalanx and the direction from PIP to tip.
+  // At 60° of flexion a finger can still have a long projected reach.
+  const alignment = (b.x - a.x) * (tip.x - b.x) + (b.y - a.y) * (tip.y - b.y) + (b.z - a.z) * (tip.z - b.z)
+  return { reach, straightness: length > 0 ? reach / length : 0, bent: alignment < 0.5 * proximal * distal }
 }
 
 function palmLength(hand: readonly Joint[]) {
@@ -81,24 +85,24 @@ function readHand(landmarks: Hand, aspect: number, world?: readonly Joint[], sid
     const shape = finger(metric, base)
     const curled = shape.straightness < 0.76 ||
       boneLength(metric[0], metric[base + 3]) < 1.06 * boneLength(metric[0], metric[base + 1])
-    return { ...shape, curled }
+    return { ...shape, curled, tucked: curled || shape.bent }
   })
   const [index, middle, ring, little] = fingers
-  const tuckedOutside = Number(ring.curled) + Number(little.curled)
+  const tuckedOutside = Number(ring.tucked) + Number(little.tucked)
   const centre = {
     x: palmBase.reduce((sum, i) => sum + h[i].x, 0) / palmBase.length,
     y: palmBase.reduce((sum, i) => sum + h[i].y, 0) / palmBase.length,
   }
-  if (fingers.every(f => !f.curled)) {
-    if (!side || thumb.straightness < 0.80 || !fingers.every(f => f.straightness >= 0.84) ||
-        !palmFacesCamera(h, metric, palm, side)) return null
+  const extended = fingers.filter(f => !f.tucked && f.straightness >= 0.84).length
+  if (extended >= 3 && fingers.every(f => !f.curled)) {
+    if (!side || thumb.straightness < 0.80 || !palmFacesCamera(h, metric, palm, side)) return null
     return { kind: 'open', side: side.categoryName, joints: h, centre, palm } satisfies OpenPalm
   }
   const indexReady = index.straightness >= 0.75 && index.reach >= 0.60 * scale && distance(h[8], h[5]) > 0.28 * palm
   const middleReady = middle.straightness >= 0.77 && middle.reach >= 0.66 * scale &&
     distance(h[12], h[9]) > 0.28 * palm && !middle.curled
   if (!indexReady && !middleReady) return null
-  if (tuckedOutside + Number(indexReady && middle.curled) < 2) return null
+  if (tuckedOutside + Number(indexReady && middle.tucked) < 2) return null
 
   const thumbTip = tipEstimate(h, 4, palm)
   let pointerBase: Point = indexReady ? h[5] : h[9]

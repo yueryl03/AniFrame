@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GestureRecognizer } from '../src/tracking/GestureRecognizer'
+import { ROITracker } from '../src/tracking/ROITracker'
 import { calculateHourglass, calculateROI } from '../src/tracking/polygon'
 import type { Point } from '../src/tracking/types'
 
@@ -23,7 +24,23 @@ const left = () => corner(245, 465, 1)
 const right = () => corner(735, 225, -1)
 const read = (a = left(), b = right()) => recognizer.recognize([a, b], aspect)
 
+// Bend the outer two bones towards the palm in depth; the tip still extends
+// beyond the middle knuckle in the image.
+function partlyBend(hand: Point[], bases: number[]) {
+  const joints = hand.map(p => ({ ...p, z: 0 }))
+  for (const base of bases) {
+    const pip = joints[base + 1]
+    for (const n of [1, 2]) {
+      joints[base + 1 + n] = { x: pip.x, y: pip.y - n * 5 / 700, z: -n * 13 / 1000 }
+    }
+  }
+  return joints
+}
+
 describe('two-hand framing', () => {
+  it('accepts a thumb-index corner when the ring and little fingers curl partway in depth', () => {
+    expect(read(partlyBend(left(), [13, 17]))?.shape).toBe('quad')
+  })
   it('fits a four-sided outline to the extended fingertips', () => {
     const a = left(), b = right()
     const result = read(a, b)!
@@ -88,6 +105,12 @@ describe('two open palms facing the camera', () => {
   const a = () => open(220, 1), b = () => open(780, -1)
   const frame = (first = a(), second = b(), sides = [r, l]) =>
     recognizer.recognize([first, second], aspect, undefined, sides)
+  it('accepts an open palm with a relaxed little finger but rejects two clearly folded fingers', () => {
+    expect(frame(partlyBend(a(), [17]), b())?.shape).toBe('quad')
+    const folded = a()
+    for (const base of [13, 17]) folded[base + 3] = { ...folded[base] }
+    expect(frame(folded, b())).toBeNull()
+  })
   it('places a quad between the palms from the highest fingertip to the wrist', () => {
     const result = frame()!
     expect(result.shape).toBe('quad')
@@ -114,6 +137,25 @@ describe('two open palms facing the camera', () => {
     expect(frame(a(), b(), [[{ ...r[0], score: .51 }], l])).toBeNull()
     expect(frame(a(), b(), [[], l])).toBeNull()
     expect(read(a(), b())).toBeNull()
+  })
+  it('bridges a momentary handedness dip during acquisition and tracking, and releases on a folded thumb', () => {
+    const tracker = new ROITracker(), detector = new GestureRecognizer()
+    const palms = [a(), b()], weak = [{ ...r[0], score: .51 }]
+    function sample(now: number, sides: typeof r[], hands = palms) {
+      const roi = detector.recognize(hands, aspect, undefined, sides)
+      return tracker.update(roi, now, aspect, { landmarks: hands })
+    }
+    expect(sample(0, [weak, l])).toBeNull()
+    expect(sample(30, [r, l])).toBeNull()
+    expect(sample(75, [weak, l])).toBeNull()
+    expect(sample(110, [r, l])).toBeNull()
+    const active = sample(150, [r, l])
+    expect(active?.shape).toBe('quad')
+    expect(sample(180, [l, weak], [palms[1], palms[0]])).toEqual(active)
+    const closed = a()
+    closed[4] = { ...closed[13] }
+    expect(sample(190, [r, l], [closed, palms[1]])).toBeNull()
+    expect(sample(210, [r, l])).toBeNull()
   })
   it('rejects edge-on palms using projected area and 3D tilt', () => {
     const side = a().map(p => ({ x: .22 + (p.x - .22) * .12, y: p.y }))

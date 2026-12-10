@@ -1,5 +1,32 @@
-import type { Point, ROI } from './types'
+import type { Hand, Landmark, Point, ROI } from './types'
 import { calculateHourglass, calculateROI } from './polygon'
+
+interface ObservedHands {
+  landmarks: readonly Hand[]
+  worldLandmarks?: readonly Hand[]
+}
+
+const maxUncertainMs = 100
+const maxMissingMs = 150
+
+function jointsStayClose(before: Hand, after: Hand, aspect: number) {
+  if (before.length !== 21 || after.length !== 21) return false
+  const distance = (a: Landmark, b: Landmark) =>
+    Math.hypot((a.x - b.x) * aspect, a.y - b.y, ((a.z ?? 0) - (b.z ?? 0)) * aspect)
+  const palmSize = (distance(before[0], before[9]) + distance(before[5], before[17])) / 2
+  return palmSize > 0 && before.every((p, i) => distance(p, after[i]) <= 0.20 * palmSize)
+}
+
+function samePose(before: ObservedHands, after: ObservedHands, aspect: number) {
+  if (before.landmarks.length !== 2 || after.landmarks.length !== 2) return false
+  const matches = (i: number, j: number) => {
+    if (!jointsStayClose(before.landmarks[i], after.landmarks[j], aspect)) return false
+    const a = before.worldLandmarks?.[i], b = after.worldLandmarks?.[j]
+    if (!a?.length && !b?.length) return true
+    return !!a && !!b && jointsStayClose(a, b, 1)
+  }
+  return (matches(0, 0) && matches(1, 1)) || (matches(0, 1) && matches(1, 0))
+}
 
 // Hulls have consistent winding, but their first vertex can change when the
 // hands rotate. Match cyclic shifts before interpolating corresponding corners.
@@ -26,28 +53,46 @@ export class ROITracker {
   private previousTime: number | null = null
   private samples = 0
   private region: ROI | null = null
-  private interrupted = false
+  private interruption: 'uncertain' | 'missing' | null = null
+  private lastObserved?: ObservedHands
+  private lastAspect = 1
+  get holding() { return this.samples > 0 && this.interruption !== 'missing' }
+  private get confirmed() {
+    return this.samples >= 3 && this.previousTime !== null && this.previousTime - this.firstSeen >= 110
+  }
 
-  update(candidate: ROI | null, now: number, aspect = 1, missingHand = false): ROI | null {
+  update(candidate: ROI | null, now: number, aspect = 1, observed?: ObservedHands): ROI | null {
+    if (aspect !== this.lastAspect) this.reset()
+    this.lastAspect = aspect
+    const last = this.previousTime
     if (!candidate) {
-      const last = this.previousTime
-      this.interrupted = missingHand && last !== null && now >= last && now - last <= 150 &&
-        this.samples >= 3 && last - this.firstSeen >= 110
-      if (!this.interrupted) this.reset()
+      // A near-identical skeleton can cross a pose threshold for a frame.
+      // Only a confirmed sample can advance the hold or renew this deadline.
+      if (last !== null && now > last && now - last <= maxUncertainMs &&
+          this.lastObserved && observed && samePose(this.lastObserved, observed, aspect)) {
+        this.interruption = 'uncertain'
+        return this.confirmed ? this.region : null
+      }
+      this.lastObserved = undefined
+      if (observed && observed.landmarks.length < 2 && this.confirmed && last !== null && now >= last && now - last <= maxMissingMs) {
+        this.interruption = 'missing'
+      } else this.reset()
       return null
     }
-    if (this.interrupted && this.region && this.previousTime !== null) {
+    if (this.interruption && this.region && last !== null) {
       const old = this.region
       const overlaps = Math.min(old.x + old.width, candidate.x + candidate.width) - Math.max(old.x, candidate.x) > 0.5 * old.width &&
         Math.min(old.y + old.height, candidate.y + candidate.height) - Math.max(old.y, candidate.y) > 0.5 * old.height
-      if (now - this.previousTime > 150 || old.shape !== candidate.shape || !overlaps) this.reset()
-      this.interrupted = false
+      const maxGap = this.interruption === 'uncertain' ? maxUncertainMs : maxMissingMs
+      if (now - last > maxGap || old.shape !== candidate.shape || !overlaps) this.reset()
+      this.interruption = null
     }
     if (this.previousTime === null || now - this.previousTime > 450 || now <= this.previousTime) {
       this.reset()
       this.firstSeen = now
     }
     const elapsed = now - (this.previousTime ?? now)
+    this.lastObserved = observed
     this.previousTime = now
     this.samples++
     if (this.region && this.region.shape === candidate.shape) {
@@ -62,11 +107,12 @@ export class ROITracker {
     } else {
       this.region = candidate
     }
-    return this.samples >= 3 && now - this.firstSeen >= 110 ? this.region : null
+    return this.confirmed ? this.region : null
   }
 
   reset() {
-    this.interrupted = false
+    this.interruption = null
+    this.lastObserved = undefined
     this.previousTime = null
     this.samples = 0
     this.region = null
