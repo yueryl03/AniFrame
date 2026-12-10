@@ -27,7 +27,7 @@ export default function App() {
       <button className="guide-button" onClick={() => setGuide(true)}><BookOpen size={16}/>Gesture guide</button>
     </div></header>
     <main className="shell studio">
-      <div className="workspace-intro"><div><h1>Camera studio</h1><p>Frame a region with your hands to apply a colour or neural style.</p></div>
+      <div className="workspace-intro"><div><h1>Camera studio</h1><p>Frame a region with your hands to apply a live effect.</p></div>
         <span className="local-status mono"><i className="dot"/>Local processing</span>
       </div>
       <div className="workspace-grid">

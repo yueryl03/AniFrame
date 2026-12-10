@@ -1,7 +1,8 @@
 import type { ROI } from '../tracking/types'
 
-export type StyleMode = 'mosaic' | 'candy'
-export type FillMode = 'solid' | 'rainbow' | StyleMode
+export type StyleMode = 'mosaic' | 'candy' | 'anime'
+export type FilterMode = 'cyberpunk' | 'pixel'
+export type FillMode = 'solid' | 'rainbow' | FilterMode | StyleMode
 
 export interface EffectSettings {
   colour: string

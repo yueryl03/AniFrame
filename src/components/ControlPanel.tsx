@@ -2,6 +2,14 @@ import type { CSSProperties } from 'react'
 import { Check, ChevronDown, Pipette, ScanLine, SlidersHorizontal } from 'lucide-react'
 import type { FillMode } from '../effects/EffectProcessor'
 
+const previewAlt = {
+  anime: 'Alpine scenery softened and outlined by AnimeGANv2',
+  cyberpunk: 'An alpine scene with cyan and magenta neon lighting',
+  pixel: 'An alpine scene on a 24-colour pixel grid',
+  mosaic: 'Alpine scene with colourful mosaic outlines',
+  candy: 'Alpine scene painted in bright candy colours',
+}
+
 const colours = [
   ['Lavender', '#AE79EE'], ['Periwinkle', '#8397F2'], ['Sky', '#64BDEA'],
   ['Mint', '#77D4AC'], ['Apricot', '#F1BA77'], ['Rose', '#ED92AD'],
@@ -24,7 +32,8 @@ function EffectTile({ colour, opacity, mode, setMode }: Pick<Props, 'colour' | '
     <div className="processor-picker"><label htmlFor="processor" className="mono tile-label">EFFECT PROCESSOR</label>
       <div><select id="processor" value={mode} onChange={e => setMode(e.target.value as FillMode)}>
         <optgroup label="Colour fills"><option value="solid">Solid colour</option><option value="rainbow">Animated rainbow</option></optgroup>
-        <optgroup label="Neural styles"><option value="mosaic">Mosaic</option><option value="candy">Candy</option></optgroup>
+        <optgroup label="Live filters"><option value="cyberpunk">Cyberpunk</option><option value="pixel">Pixel art</option></optgroup>
+        <optgroup label="Neural styles"><option value="anime">Anime (non-commercial)</option><option value="mosaic">Mosaic</option><option value="candy">Candy</option></optgroup>
       </select><ChevronDown size={16} aria-hidden="true"/></div>
     </div>
   </div>
@@ -48,9 +57,10 @@ export function ControlPanel({ colour, opacity, debug, mode, setMode, setColour,
     <div className="panel-header"><h2><SlidersHorizontal className="section-icon"/>Effect controls</h2></div>
     <div className="effect-body">
       <EffectTile colour={colour} opacity={opacity} mode={mode} setMode={setMode}/>
-      {mode === 'mosaic' || mode === 'candy' ? <div className="style-preview">
-        <img src={import.meta.env.BASE_URL + 'assets/' + mode + '-preview.webp'} alt={mode === 'mosaic' ? 'Alpine scene with colourful mosaic outlines' : 'Alpine scene painted in bright candy colours'}/>
-        <p className="mono">{styleStatus}</p>
+      {mode !== 'solid' && mode !== 'rainbow' ? <div className="style-preview">
+        <img src={import.meta.env.BASE_URL + 'assets/' + mode + '-preview.webp'} alt={previewAlt[mode]}/>
+        <p className="mono">{mode === 'cyberpunk' ? 'Cyan & magenta edge lighting' : mode === 'pixel' ? '24-colour dithered pixel grid' : styleStatus}</p>
+        {mode === 'anime' && <p>AnimeGANv2 · 8.6 MB on first use. <a href="https://github.com/TachibanaYoshino/AnimeGANv2#license" target="_blank" rel="noreferrer">Model terms</a></p>}
       </div> : <div className="colour-control">
         <label className="control-label" htmlFor="fill-colour">Fill colour</label>
         <div className="colour-input">

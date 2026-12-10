@@ -8,7 +8,7 @@ export type StyleRequest =
 export type StyleReply =
   | { type: 'ready'; backend: StyleBackend }
   | { type: 'result'; width: number; height: number; pixels: ArrayBuffer; duration: number }
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; download?: boolean }
 
 export function cropForStyle(roi: ROI, width: number, height: number) {
   // A small margin supplies context to the convolution and covers normal hand jitter.
@@ -46,6 +46,24 @@ export function opaqueRGBA(tensor: Float32Array) {
     bytes[i * 4 + 1] = tensor[size + i]
     bytes[i * 4 + 2] = tensor[2 * size + i]
     bytes[i * 4 + 3] = 255
+  }
+  return bytes
+}
+
+// The official AnimeGAN graph uses NHWC RGB in [-1, 1] for input and output.
+export function animeRGB(bytes: Uint8ClampedArray) {
+  const tensor = new Float32Array(bytes.length / 4 * 3)
+  for (let src = 0, dst = 0; src < bytes.length; src += 4, dst += 3) {
+    for (let c = 0; c < 3; c++) tensor[dst + c] = bytes[src + c] / 127.5 - 1
+  }
+  return tensor
+}
+
+export function animeRGBA(tensor: Float32Array) {
+  const bytes = new Uint8ClampedArray(tensor.length / 3 * 4)
+  for (let src = 0, dst = 0; src < tensor.length; src += 3, dst += 4) {
+    for (let c = 0; c < 3; c++) bytes[dst + c] = (tensor[src + c] + 1) * 127.5
+    bytes[dst + 3] = 255
   }
   return bytes
 }

@@ -1,8 +1,10 @@
 import { env, InferenceSession, Tensor } from 'onnxruntime-web/webgpu'
-import { opaqueRGBA, planarRGB, type StyleRequest, type StyleReply, type StyleBackend } from './styleFrames'
+import { animeRGB, animeRGBA, opaqueRGBA, planarRGB, type StyleRequest, type StyleReply, type StyleBackend } from './styleFrames'
+import { loadAnimeModel } from './animeModel'
 
 let session: InferenceSession
 let modelURL: string
+let animeWeights: Uint8Array | undefined
 let backend: StyleBackend
 const worker = self as unknown as {
   onmessage: ((event: MessageEvent<StyleRequest>) => void) | null
@@ -10,10 +12,11 @@ const worker = self as unknown as {
 }
 
 async function open(backend: StyleBackend) {
-  return InferenceSession.create(modelURL, {
+  const options: InferenceSession.SessionOptions = {
     executionProviders: backend === 'WebGPU' ? ['webgpu', 'wasm'] : ['wasm'],
     logSeverityLevel: 3,
-  })
+  }
+  return animeWeights ? InferenceSession.create(animeWeights, options) : InferenceSession.create(modelURL, options)
 }
 
 worker.onmessage = async ({ data }) => {
@@ -23,6 +26,13 @@ worker.onmessage = async ({ data }) => {
       env.wasm.wasmPaths = new URL('vision/ort/', data.base).href
       env.logLevel = 'error'
       modelURL = new URL('models/' + data.mode + '.onnx', data.base).href
+      if (data.mode === 'anime') {
+        try { animeWeights = await loadAnimeModel(data.base) }
+        catch (error) {
+          worker.postMessage({ type: 'error', download: true, message: String(error) })
+          return
+        }
+      }
       backend = 'WASM'
       const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu
       if (await gpu?.requestAdapter().catch(() => null)) {
@@ -35,7 +45,10 @@ worker.onmessage = async ({ data }) => {
       return
     }
     const start = performance.now()
-    const tensor = new Tensor('float32', planarRGB(new Uint8ClampedArray(data.pixels)), [1, 3, data.height, data.width])
+    const bytes = new Uint8ClampedArray(data.pixels)
+    const tensor = animeWeights
+      ? new Tensor('float32', animeRGB(bytes), [1, data.height, data.width, 3])
+      : new Tensor('float32', planarRGB(bytes), [1, 3, data.height, data.width])
     try {
       let outputs: InferenceSession.ReturnType
       try { outputs = await session.run({ [session.inputNames[0]]: tensor }) }
@@ -50,8 +63,10 @@ worker.onmessage = async ({ data }) => {
       }
       const output = outputs[session.outputNames[0]]
       try {
-        const pixels = opaqueRGBA(output.data as Float32Array).buffer
-        worker.postMessage({ type: 'result', width: output.dims[3], height: output.dims[2], pixels, duration: performance.now() - start }, [pixels])
+        const rgb = output.data as Float32Array
+        const pixels = (animeWeights ? animeRGBA(rgb) : opaqueRGBA(rgb)).buffer
+        const height = output.dims[animeWeights ? 1 : 2], width = output.dims[animeWeights ? 2 : 3]
+        worker.postMessage({ type: 'result', width, height, pixels, duration: performance.now() - start }, [pixels])
       } finally { output.dispose() }
     } finally { tensor.dispose() }
   } catch (error) {

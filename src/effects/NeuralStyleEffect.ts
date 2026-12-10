@@ -45,7 +45,7 @@ export class NeuralStyleEffect implements EffectProcessor {
     this.busy = false
     if (reply.type === 'error') {
       console.warn('AniFrame style inference failed', reply.message)
-      this.fail()
+      this.fail(reply.download ? 'Anime download failed. Connect and reselect Anime to retry.' : undefined)
       return
     }
     if (reply.type === 'ready') {
@@ -128,10 +128,10 @@ export class NeuralStyleEffect implements EffectProcessor {
     if (this.backend && !this.failed) this.status = 'Model ready · ' + this.backend
   }
 
-  private fail() {
+  private fail(message = 'Model unavailable. Switch effects to retry.') {
     this.dispose()
     this.failed = true
-    this.status = 'Model unavailable. Switch effects to retry.'
+    this.status = message
   }
 
   dispose() {

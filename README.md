@@ -1,6 +1,6 @@
 # AniFrame
 
-AniFrame is a browser-based gesture-controlled camera. Form a frame with both hands to fill the selected polygon with lavender (`#AE79EE`). Use **Effect processor** to switch between solid colour, animated rainbow, **Mosaic** and **Candy**. The two neural styles transform the actual camera image inside the frame. All four effects support opacity and the numbered hand overlay.
+AniFrame is a browser-based gesture-controlled camera. Form a frame with both hands to fill the selected polygon with lavender (`#AE79EE`). In **Effect processor**, choose a colour fill, the **Cyberpunk** or **Pixel art** filter, or the **Anime**, **Mosaic** and **Candy** neural styles. All effects support opacity and the numbered hand overlay.
 
 ## Run locally
 
@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite, select **Start camera**, and grant camera access. The model, WebAssembly, fonts and standby artwork are served from the app's own origin. Installation copies the matching MediaPipe and ONNX Runtime Web assets into `public/vision/`. The trained models are included. No account, API key or Python installation is needed to run the studio.
+Open the local URL printed by Vite, select **Start camera**, and grant camera access. The hand tracker, Mosaic, Candy, runtime files, fonts and previews are served from the app’s own origin. Anime downloads its weights from the author on first use. Camera pixels always stay on the device. Installation copies the matching MediaPipe and ONNX Runtime Web assets into `public/vision/`. No account, API key or Python installation is needed to run the studio.
 
 For a phone or tablet, serve the app over HTTPS. Desktop loopback addresses such as `localhost` also support webcam access. A plain HTTP LAN address generally cannot request a camera.
 
@@ -20,7 +20,7 @@ For a phone or tablet, serve the app over HTTPS. Desktop loopback addresses such
 1. Face both palms towards the camera. Keep your wrists visible, spread each thumb and index finger, and curl the ring and little fingers. You can point with the middle finger when your index is bent, or extend the index and middle fingers together.
 2. Angle the hands towards each other. Four separated outer tips define a quadrilateral, including a rectangle or trapezoid. For a triangle, bring your index fingertips together and keep the thumbs apart. Joining the thumbs with the index fingers apart also works. Hold briefly.
 3. For an hourglass, hold your hands side by side, thumbs pointing inward. Turn one wrist until one index finger points up and the other down. The two coloured lobes meet where the thumb-to-thumb and index-to-index lines cross. Untwist to return to a quadrilateral, or relax either hand to clear the effect.
-4. Choose **Rainbow** in the colour palette for a continuously moving spectrum. It also animates when you hold your hands still. Click it again to restore the last solid colour, select any swatch, or use the colour picker. For neural styling, open **Effect processor** and choose **Mosaic** for coloured tile outlines or **Candy** for bright painterly textures. Hold a frame to load the model. The preview under the selector shows a sample from the selected model. The opacity slider blends any effect with the original scene.
+4. Choose **Rainbow** in the colour palette for a continuously moving spectrum. It also animates when you hold your hands still. Click it again to restore the last solid colour, select any swatch, or use the colour picker. Open **Effect processor** for cyan and magenta edge lighting (**Cyberpunk**), a 24-colour pixel grid (**Pixel art**), illustrated scenery (**Anime**), tile outlines (**Mosaic**) or bright painterly textures (**Candy**). Hold a frame to start the effect. The preview uses the same effect on the standby landscape. The opacity slider blends any effect with the original scene.
 5. **Hand landmarks** in Effect controls shows a colour-coded skeleton and joint IDs **00–20** for every detected hand. It starts enabled. The switch hides or shows the overlay while detection and effects continue. Labels stay upright when mirrored.
 6. Use **Switch camera** to select the facing preference before starting, or cycle available video devices during capture. Front-facing video starts mirrored. The mirror control beside the facing label can reverse it. **Fullscreen** expands the viewfinder and **Stop camera** releases the camera.
 
@@ -49,6 +49,9 @@ src/
     SolidColorEffect.ts    Solid colour and opacity
     RainbowEffect.ts       Animated gradient driven by frame timestamps
     NeuralStyleEffect.ts   Cropped snapshots, result lifetime and compositing
+    CameraFilter.ts        Source-aligned Cyberpunk and Pixel art rendering
+    filterPixels.ts        Neon edge lighting and palette quantisation
+    animeModel.ts          Verified model download and local browser cache
     style.worker.ts        Local WebGPU or WASM inference in a dedicated worker
     styleFrames.ts         Crop geometry, RGB tensor conversion and worker messages
   components/
@@ -90,7 +93,7 @@ Treat `original` as read-only. It is reused on the next video frame. A processor
 
 ### How neural styling stays aligned
 
-The first active gesture loads only the selected weights (about 6.7 MB) and starts a local worker. ONNX Runtime uses WebGPU when available and falls back to single-threaded WebAssembly. The worker receives RGB pixels from a crop around the polygon with a small context margin. The crop keeps the camera aspect proportions and its dimensions are rounded for the strided convolutions. Its initial long edge is at most 224 pixels on GPU or 128 on CPU. The processor reduces this budget when inference falls behind.
+For a neural style, the first active gesture loads the selected weights and starts a local worker. Mosaic and Candy each use about 6.7 MB and Anime uses about 8.6 MB. Cyberpunk and Pixel art process a downsampled crop directly on each new camera frame. Their sampling grid stays fixed in camera coordinates as the hands move. ONNX Runtime uses WebGPU when available and falls back to single-threaded WebAssembly. The worker receives RGB pixels from a crop around the polygon with a small context margin. The crop keeps the camera aspect proportions and its dimensions are rounded for the strided convolutions. Its initial long edge is at most 224 pixels on GPU or 128 on CPU. The processor reduces this budget when inference falls behind.
 
 Only one snapshot is in flight. The camera and hand tracker keep processing new frames while the worker runs. Each result is drawn at the source location that produced it, with the current shape, mirror transform, even-odd clipping and opacity. Results expire after 450 ms and are skipped if the shape or bounds have changed substantially. Releasing the gesture invalidates pending output. A load failure leaves the camera usable. Select another effect and reselect the style to retry.
 
@@ -108,7 +111,9 @@ The tests cover valid and invalid hand configurations, mirrored inputs, portrait
 
 In a local production-build test, a 960 × 480 simulated 24 FPS camera showed a pair of photographed hands with moving content between them. MediaPipe, the numbered landmark overlay, gesture recognition, mirroring and real model inference ran together. In steady eight-second WebGPU samples with a stable framing gesture, Mosaic displayed 193 fresh style frames in 8.01 seconds (24.1 FPS) and Candy displayed 140 in 8.00 seconds (17.5 FPS). The camera preview delivered 23–24 FPS. A busier run with intermittent tracking delivered about 8 fresh Mosaic frames per second. These measurements depend on hardware, crop size, system load and whether both hands maintain the gesture.
 
-Separate pixel checks exercised both networks on triangle, quadrilateral and hourglass masks, including mirror transforms. Both WebGPU and single-threaded WASM preserved every pixel outside the rasterised mask. The original frame stayed intact and zero opacity or gesture release restored the complete live image. These checks used a simulated input stream.
+In a separate eight-second sample per style with the same simulated camera, Cyberpunk and Pixel art each displayed 192 new results in 8.00 seconds. AnimeGANv2 displayed 190 in 8.01 seconds with WebGPU. Its WASM fallback also passed the polygon tests.
+
+Separate pixel checks exercised the styles on triangle, quadrilateral and hourglass masks, including mirror transforms. Both WebGPU and single-threaded WASM preserved every pixel outside the rasterised mask. The original frame stayed intact and zero opacity or gesture release restored the complete live image. These checks used a simulated input stream.
 
 ## Camera and tracking issues
 
@@ -121,7 +126,9 @@ Separate pixel checks exercised both networks on triangle, quadrilateral and hou
 
 Mosaic and Candy are feed-forward Fast Neural Style Transfer networks. Both are bundled locally. The model-specific guide lists BSD-3-Clause and the Hugging Face metadata labels the distributions Apache-2.0. Both notices and the original and bundled SHA-256 hashes are in `public/models/`. AniFrame makes the spatial dimensions dynamic and uses the original trained parameters. To reproduce the conversion, run `python scripts/prepare-style-model.py <official-model.onnx> <output.onnx>` in an environment with `onnx==1.19.1`. [Mosaic](https://huggingface.co/onnxmodelzoo/mosaic-9) · [Candy](https://huggingface.co/onnxmodelzoo/candy-9) · [Model Zoo implementation notes](https://github.com/onnx/models/tree/main/validated/vision/style_transfer/fast_neural_style)
 
-AnimeGANv2 is a candidate for a future anime scene style. Its authors offer it for non-commercial use and request separate authorisation for commercial use. [AnimeGANv2 terms and examples](https://github.com/TachibanaYoshino/AnimeGANv2#license)
+**Anime** uses Xin Chen’s original AnimeGANv2 Shinkai checkpoint. The author offers free non-commercial use and requires separate authorisation for commercial use. Its first active frame downloads a pinned model file from the author’s repository. AniFrame checks its SHA-256 and caches the verified bytes when browser storage permits. Subsequent sessions can reuse that cache offline. Only the model download contacts GitHub. [AnimeGANv2 terms and examples](https://github.com/TachibanaYoshino/AnimeGANv2#license) · [Original checkpoint](https://github.com/TachibanaYoshino/AnimeGANv2/blob/724b5ce75185c2e838d30c9077dbb967ab034254/pb_and_onnx_model/Shinkai_53.onnx)
+
+For a self-hosted setup under those terms, place the exact checkpoint on your own server and set `VITE_ANIME_MODEL_URL` to its URL before starting Vite or building. The required SHA-256 is `4b57475c2bdc71348a52e6d495abc9e346242619fdb0e519a2957c7c7885c4bb`. If the first download fails, reconnect and reselect Anime. Cyberpunk and Pixel art use built-in Canvas filters and do not require any model weights.
 
 ## Model and artwork
 

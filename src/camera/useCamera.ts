@@ -4,11 +4,13 @@ import { cameraError, type CameraChoice, type Facing } from './CameraService'
 import { SolidColorEffect } from '../effects/SolidColorEffect'
 import { RainbowEffect } from '../effects/RainbowEffect'
 import { NeuralStyleEffect } from '../effects/NeuralStyleEffect'
+import { CameraFilter } from '../effects/CameraFilter'
 import type { FillMode } from '../effects/EffectProcessor'
 
 function createProcessor(mode: FillMode) {
   if (mode === 'solid') return new SolidColorEffect()
   if (mode === 'rainbow') return new RainbowEffect()
+  if (mode === 'cyberpunk' || mode === 'pixel') return new CameraFilter(mode)
   return new NeuralStyleEffect(mode)
 }
 
