@@ -65,6 +65,22 @@ export function calculateROI(points: readonly Point[]): ROI | null {
   return measureRegion(vertices, [vertices], vertices.length === 3 ? 'triangle' : 'quad')
 }
 
+/** Visible fallback when four detected tips make a line, a point or a sliver. */
+export function fingertipBounds(tips: readonly Point[]): ROI {
+  const span = (axis: 'x' | 'y') => {
+    const values = tips.map(p => Math.min(1, Math.max(0, p[axis])))
+    const min = Math.min(...values), max = Math.max(...values)
+    const size = Math.max(0.07, max - min)
+    const start = Math.min(1 - size, Math.max(0, (min + max - size) / 2))
+    return { start, size }
+  }
+  const { start: x, size: width } = span('x')
+  const { start: y, size: height } = span('y')
+  const right = x + width, bottom = y + height
+  return { shape: 'quad', x, y, width, height,
+    vertices: [{ x, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }] }
+}
+
 /** Ordered endpoints of the thumb-to-thumb and index-to-index diagonals. */
 export function calculateHourglass(points: readonly Point[]): ROI | null {
   if (points.length !== 4 || points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null

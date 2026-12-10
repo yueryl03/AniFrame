@@ -36,13 +36,21 @@ export class MaskRenderer {
     ctx.drawImage(this.original, 0, 0)
     if (roi) {
       ctx.save()
-      ctx.beginPath()
+      const outline = new Path2D()
       const [first, ...rest] = roi.vertices
-      ctx.moveTo(first.x * width, first.y * height)
-      for (const p of rest) ctx.lineTo(p.x * width, p.y * height)
-      ctx.closePath()
-      ctx.clip('evenodd')
+      outline.moveTo(first.x * width, first.y * height)
+      for (const p of rest) outline.lineTo(p.x * width, p.y * height)
+      outline.closePath()
+      ctx.clip(outline, 'evenodd')
+      ctx.save()
       this.effect.apply(this.original, roi, ctx, settings, timestamp)
+      ctx.restore()
+      // Show the selection even while a neural effect is preparing its first result.
+      ctx.strokeStyle = '#dfc4ff'
+      ctx.globalAlpha = settings.opacity
+      ctx.lineWidth = Math.max(2, Math.min(width, height) / 180)
+      ctx.lineJoin = 'round'
+      ctx.stroke(outline)
       ctx.restore()
     } else this.effect.reset?.()
     ctx.restore()

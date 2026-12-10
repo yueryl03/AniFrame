@@ -3,12 +3,12 @@ import type { Telemetry, Tracking } from '../camera/CameraSession'
 
 const descriptions: Record<Tracking, string> = {
   idle: 'Waiting for camera', loading: 'Preparing models', searching: 'Waiting for gesture',
-  holding: 'Hold your frame', framed: 'Frame detected', unavailable: 'Tracker unavailable',
+  framed: 'Frame detected', unavailable: 'Tracker unavailable',
 }
 export function TrackingStatus({ data }: { data: Telemetry }) {
   const active = data.tracking === 'framed'
   const gesture = data.tracking === 'searching'
-    ? ['No hands in view', 'Show your other hand', 'Show both palms or form two Ls'][Math.min(data.hands, 2)]
+    ? ['No hands in view', 'Show your other hand', 'Show both thumbs and index fingers'][Math.min(data.hands, 2)]
     : descriptions[data.tracking]
   return <section className="panel tracking-panel" aria-label="Tracking status">
     <div className="tracking-cell tracking-title"><span className="radar-icon"><Radio size={22}/></span><div><h2>Tracking status</h2><div className={'tracking-state' + (active ? ' active' : '')}><i className="dot"/>{data.tracking === 'idle' ? 'Idle' : data.tracking === 'loading' ? 'Starting' : data.tracking === 'unavailable' ? 'Unavailable' : 'Running'}</div></div></div>

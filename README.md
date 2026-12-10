@@ -19,14 +19,14 @@ For a phone or tablet, serve the app over HTTPS. Desktop loopback addresses such
 
 ## Use the studio
 
-1. For an open-palm frame, hold both palms towards the camera with all fingers extended and both wrists visible. The space between your hands fills with the selected effect after a brief hold. Move your hands apart to widen it. Close or lower either hand to clear it.
-2. For fingertip framing, spread each thumb and index finger, curl the ring and little fingers, and angle both hands inward. You can point with the middle finger or extend it alongside the index. Four separated tips define a quadrilateral. Bring the index tips together with thumbs apart, or touch your thumbs with index tips apart, for a triangle.
-3. For an hourglass, hold your hands side by side, thumbs pointing inward. Turn one wrist until one index finger points up and the other down. The two coloured lobes meet where the thumb-to-thumb and index-to-index lines cross. Untwist to return to a quadrilateral, or relax either hand to clear the effect.
-4. Choose **Rainbow** in the colour palette for a continuously moving spectrum. It also animates when you hold your hands still. Click it again to restore the last solid colour, select any swatch, or use the colour picker. Open **Effect processor** for cyan and magenta edge lighting (**Cyberpunk**), a 24-colour pixel grid (**Pixel art**), illustrated scenery (**Anime**), tile outlines (**Mosaic**) or bright painterly textures (**Candy**). Hold a frame to start the effect. The preview uses the same effect on the standby landscape. The opacity slider blends any effect with the original scene.
+1. Bring both hands into view. The frame appears as soon as AniFrame tracks a thumb tip and an index tip on each hand. Move your hands to resize or rotate it. Move either hand out of view to clear it.
+2. Bring the two index tips together with thumbs apart, or touch your thumbs with index tips apart, for a triangle. Open both palms towards the camera with your wrists visible to frame the space between them.
+3. For an hourglass, hold your hands side by side with thumbs pointing inward. Turn one wrist until one index finger points up and the other down. The two coloured lobes meet where the thumb-to-thumb and index-to-index lines cross.
+4. Choose **Rainbow** in the colour palette for a continuously moving spectrum. It also animates when you hold your hands still. Click it again to restore the last solid colour, select any swatch, or use the colour picker. Open **Effect processor** for cyan and magenta edge lighting (**Cyberpunk**), a 24-colour pixel grid (**Pixel art**), illustrated scenery (**Anime**), tile outlines (**Mosaic**) or bright painterly textures (**Candy**). The effect starts when a frame appears. The preview uses the same effect on the standby landscape. The opacity slider blends any effect with the original scene.
 5. **Hand landmarks** in Effect controls shows a colour-coded skeleton and joint IDs **00–20** for every detected hand. It starts enabled. The switch hides or shows the overlay while detection and effects continue. Labels stay upright when mirrored.
 6. Use **Switch camera** to select the facing preference before starting, or cycle available video devices during capture. Front-facing video starts mirrored. The mirror control beside the facing label can reverse it. **Fullscreen** expands the viewfinder and **Stop camera** releases the camera.
 
-The tracking status panel distinguishes no hands, one hand and two hands awaiting a framing pose. It reports polygon type and visible bounding dimensions in source pixels when a frame is active. Viewfinder FPS measures processed camera frames per second. The style panel separately counts distinct inference results actually drawn per second.
+The tracking status panel distinguishes no hands, one hand and two hands with missing fingertip coordinates. It reports polygon type and visible bounding dimensions in source pixels when a frame is active. Viewfinder FPS measures processed camera frames per second. The style panel separately counts distinct inference results actually drawn per second.
 
 ## Verify an HTTPS preview on iPhone
 
@@ -46,9 +46,9 @@ src/
   tracking/
     HandTrackingService.ts MediaPipe Hand Landmarker in VIDEO mode, up to two hands
     HandSearch.ts          Full-frame detection and overlapping-window reacquisition
-    GestureRecognizer.ts   Full-hand articulation, inward framing and fingertip contact
+    GestureRecognizer.ts   Four fingertip anchors and optional whole-hand shapes
     polygon.ts             Convex outlines, crossed hourglass lobes and visible bounds
-    ROITracker.ts          Activation hold and per-vertex smoothing
+    ROITracker.ts          Immediate selection and per-vertex smoothing
     types.ts               Source-normalised geometry
   rendering/
     MaskRenderer.ts        Original-frame capture and effect compositing
@@ -86,11 +86,11 @@ Each new decoded frame is drawn to a separate, unmirrored source canvas at the c
 
 The detector requests up to two hands with palm detection and presence thresholds of 0.45 and a tracking threshold of 0.50. One inference supplies both screen landmarks and 3D world landmarks. After 300 ms with fewer than two hands, the detector searches overlapping portions of the image on successive frames. Each new video frame still runs one inference. Recovered joints are mapped back into source coordinates. Only the preceding window (at most 150 ms old) can contribute a second hand. Palm-joint distances remove duplicates in the overlap. When local search also falls short, detection returns to the full image. Hand counts and numbered joints are available even when the pose does not form a frame.
 
-The recognizer uses all 21 landmarks on each hand. The wrist and knuckles establish scale and hand centre. Each finger's full joint chain measures reach and curvature in 3D, with aspect-corrected image landmarks as a fallback. For open palms, three fingers must be clearly extended and the fourth can bend slightly while still reaching past its middle joint. The recognizer also checks thumb position and palm tilt. It combines the wrist and knuckle winding with MediaPipe's handedness for each hand to distinguish palms from backs in the unmirrored source image. The inner palm edges and the full span of each hand define the four-sided frame between them. For fingertip framing, an extended index or middle finger pairs with the thumb. The angle at each supporting finger’s middle joint also counts towards the curl, so its tip can still be visible beyond the knuckle. When the index and middle fingers point alongside one another, their tips and bases jointly locate the pointer edge.
+MediaPipe estimates 21 landmarks per hand. Two hands with finite image coordinates for their thumb tips (4) and index tips (8) produce a frame on the first processed sample. The tips can belong to bent fingers or a closed hand, as long as the detector still estimates their positions. The normal outline follows the convex hull of those four tips. If the tips coincide, line up or form a shape too small to display, a rectangle spans their visible positions with a minimum of 7% of the image on each axis. At the image edge the rectangle shifts inward to stay visible.
 
-For fingertip triangles and quadrilaterals, the outer fingertip estimates define a convex polygon. For the twisted pose, both thumbs must face inward and the index fingers must point in opposing directions across the line between the palms. Their corresponding fingertip connections must intersect inside both segments. Each lobe is clipped and measured individually. The canvas uses the even-odd fill rule. When tips from different hands approach within 32% of the smaller palm length, their midpoint becomes a shared triangle corner. They separate again beyond 47% to prevent flicker. Rotating the hands rotates the outline. Visible polygon area must cover at least 0.35% of the frame, with width and height each at least 4.5% of the corresponding frame dimension.
+When the full skeletons are available, the recognizer can refine the shape. Tips from different hands within 32% of the smaller palm length can share a triangle corner. They separate beyond 47% to reduce flicker. Two front-facing open palms select the gap between their inner edges, using finger articulation, palm tilt and handedness. For the hourglass, the thumbs point inward and the index fingers point in opposite directions. The thumb-to-thumb and index-to-index diagonals must cross. Each lobe is clipped and measured separately. If a special shape cannot be identified, the four tips still select a region.
 
-Activation requires three valid samples spanning at least 110 ms. If both skeletons stay within 20% of their respective palm sizes at every joint, an uncertain sample can bridge up to 100 ms from the last valid pose. It can preserve an in-progress hold or an active frame but cannot count towards activation or extend the deadline. Image and available 3D world landmarks are matched across changes in hand order. The tracker matches corresponding corners and smooths them with a 65 ms time constant. Changing shape adopts the new outline immediately. The hourglass keeps its crossed tip pairs while smoothing, including when hand detection order changes. A clear change of pose, such as closing one hand, clears the fill on that processed frame. If the detector briefly loses a hand, the overlay disappears immediately. A similar pose reacquired within 150 ms can resume without another activation hold.
+The tracker smooths corresponding vertices with a 65 ms time constant. Shape changes take effect immediately. Losing a required tip or hand clears the selection on that observation. Reacquisition starts from the newly observed positions. A thin lavender outline follows the selected region, including while a neural style prepares its first result. The opacity slider controls both the effect and its outline.
 
 The renderer mirrors camera pixels and effects together. Landmark nodes follow the same position transform, while their numbered labels are drawn upright in display coordinates. CSS fits the entire output canvas inside the viewfinder with its source aspect ratio. Resizing and fullscreen preserve alignment.
 
@@ -114,7 +114,7 @@ npm run build
 npm run preview
 ```
 
-The tests cover valid and invalid hand configurations, mirrored inputs, portrait and landscape aspect ratios, tilted quadrilaterals, fingertip contact and separation, triangle selection, twists and untwists, visible hourglass lobes, polygon clipping, small or degenerate regions, delayed activation, per-corner smoothing, animated colour, alternative pointer fingers, crop coordinate transforms, hand deduplication and short tracking interruptions. The neural tests also execute both bundled ONNX files against changing non-square inputs, check RGB conversion and exercise pending-frame invalidation. The production build is a static site in `dist/`.
+The tests cover valid and invalid hand configurations, mirrored inputs, portrait and landscape aspect ratios, tilted quadrilaterals, fingertip contact and separation, triangle selection, twists and untwists, visible hourglass lobes, polygon clipping, small or degenerate regions, immediate activation and release, minimum visible bounds, per-corner smoothing, animated colour, incomplete auxiliary joints, crop coordinate transforms, hand deduplication and short tracking interruptions. The neural tests also execute both bundled ONNX files against changing non-square inputs, check RGB conversion and exercise pending-frame invalidation. The production build is a static site in `dist/`.
 
 ### Browser measurements
 
@@ -129,7 +129,7 @@ Separate pixel checks exercised the styles on triangle, quadrilateral and hourgl
 - **Access blocked** — Allow camera access for this origin in the browser's site settings, then restart the camera.
 - **Camera unavailable** — Connect a camera, close other applications using it or choose another camera.
 - **Tracking unavailable** — Check that installation completed and the local model and WASM files are accessible. Stop and restart the camera. MediaPipe attempts GPU acceleration first and can fall back to CPU.
-- **Show both palms or form two Ls** — Keep both wrists visible. For open-palm framing, turn both palms towards the lens, extend your fingers and leave space between your hands. For fingertip framing, curl the ring and little fingers. **Hand landmarks** shows which joints are visible.
+- **Show both thumbs and index fingers** — Bring both hands into view. Enable **Hand landmarks** to see where the tracker places each thumb tip (**04**) and index tip (**08**).
 
 ## Neural model sources
 

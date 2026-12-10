@@ -47,7 +47,7 @@ export function drawHandLandmarks(ctx: CanvasRenderingContext2D, hands: readonly
   // letterboxing, fullscreen, camera resolution changes and front-camera mirroring.
   const scale = clientWidth && clientHeight ? Math.min(clientWidth / width, clientHeight / height) : 1
   const w = width * scale, h = height * scale
-  const projected = hands.filter(hand => hand.length === 21 && hand.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)))
+  const projected = hands.filter(hand => hand.length === 21 && labelOrder.every(i => Number.isFinite(hand[i]?.x) && Number.isFinite(hand[i]?.y)))
     .map(hand => hand.map(p => ({ x: (mirrored ? 1 - p.x : p.x) * w, y: p.y * h })))
     .sort((a, b) => a[0].x - b[0].x)
   const occupied: Box[] = projected.flatMap(hand => hand.map(p => ({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 })))

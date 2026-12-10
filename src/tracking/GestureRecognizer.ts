@@ -1,11 +1,11 @@
 import type { Hand, Point, ROI } from './types'
-import { calculateHourglass, calculateROI } from './polygon'
+import { calculateHourglass, calculateROI, fingertipBounds } from './polygon'
 
 export { calculateROI }
 
 interface Joint extends Point { z: number }
 interface HandSide { categoryName: string; score: number }
-interface OpenPalm { kind: 'open'; side: string; joints: Joint[]; centre: Point; palm: number }
+interface Palm { joints: Joint[]; centre: Point; palm: number; facingSide?: string }
 const palmBase = [0, 5, 9, 13, 17]
 const delta = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y })
 const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y
@@ -32,23 +32,6 @@ function palmLength(hand: readonly Joint[]) {
   return [5, 9, 13, 17].reduce((sum, i) => sum + boneLength(hand[0], hand[i]), 0) / 4
 }
 
-// Fit the final segment using the direction of both preceding bones. Preserve
-// the observed tip on bent fingers; limit the correction on a straight finger.
-function tipEstimate(h: readonly Joint[], tip: number, palm: number) {
-  const [base, proximal, distal, end] = h.slice(tip - 3, tip + 1)
-  const middle = delta(distal, proximal), first = delta(proximal, base)
-  const direction = delta(distal, base)
-  const segment = 0.85 * distance(distal, proximal) / (Math.hypot(direction.x, direction.y) || 1)
-  const predicted = { x: distal.x + segment * direction.x, y: distal.y + segment * direction.y }
-  const correction = delta(predicted, end)
-  const weight = Math.min(0.28 * Math.max(0, cosine(middle, first)), palm * 0.10 / (distance(predicted, end) || 1))
-  return { x: end.x + correction.x * weight, y: end.y + correction.y * weight }
-}
-
-function blend(a: Point, b: Point, weight: number): Point {
-  return { x: a.x + (b.x - a.x) * weight, y: a.y + (b.y - a.y) * weight }
-}
-
 function palmFacesCamera(h: Joint[], metric: readonly Joint[], palm: number, side: HandSide) {
   if (!(side.score >= 0.55)) return false
   const across = delta(h[5], h[17])
@@ -67,69 +50,54 @@ function palmFacesCamera(h: Joint[], metric: readonly Joint[], palm: number, sid
   return Math.abs(nz) > 0.5 * Math.hypot(nx, ny, nz)
 }
 
-function readHand(landmarks: Hand, aspect: number, world?: readonly Joint[], side?: HandSide) {
-  if (landmarks.length !== 21 || landmarks.some(p =>
-    !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z ?? 0))) return null
+function finitePoint(p: Point | undefined): p is Point {
+  return !!p && Number.isFinite(p.x) && Number.isFinite(p.y)
+}
+
+function completeHand(hand: Hand) {
+  if (hand.length !== 21) return false
+  for (const p of hand) {
+    if (!finitePoint(p) || !Number.isFinite(p.z ?? 0)) return false
+  }
+  return true
+}
+
+function readPalm(landmarks: Hand, aspect: number, world?: readonly Joint[], side?: HandSide): Palm | null {
+  if (!completeHand(landmarks)) return null
   const h = landmarks.map(p => ({ x: p.x * aspect, y: p.y, z: (p.z ?? 0) * aspect }))
   const palm = palmLength(h)
   if (palm < 0.016) return null
+  const centre = {
+    x: palmBase.reduce((sum, i) => sum + h[i].x, 0) / palmBase.length,
+    y: palmBase.reduce((sum, i) => sum + h[i].y, 0) / palmBase.length,
+  }
 
   // World coordinates measure articulation without perspective foreshortening.
   // Only image coordinates are suitable for positioning the overlay.
-  const metric = world?.length === 21 && world.every(p =>
-    Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) && palmLength(world) > 1e-5 ? world : h
-  const scale = palmLength(metric)
+  const metric = world && completeHand(world) && palmLength(world) > 1e-5 ? world : h
   const thumb = finger(metric, 1)
-  if (thumb.straightness < 0.65 || thumb.reach < 0.45 * scale) return null
   const fingers = [5, 9, 13, 17].map(base => {
     const shape = finger(metric, base)
     const curled = shape.straightness < 0.76 ||
       boneLength(metric[0], metric[base + 3]) < 1.06 * boneLength(metric[0], metric[base + 1])
     return { ...shape, curled, tucked: curled || shape.bent }
   })
-  const [index, middle, ring, little] = fingers
-  const tuckedOutside = Number(ring.tucked) + Number(little.tucked)
-  const centre = {
-    x: palmBase.reduce((sum, i) => sum + h[i].x, 0) / palmBase.length,
-    y: palmBase.reduce((sum, i) => sum + h[i].y, 0) / palmBase.length,
-  }
   const extended = fingers.filter(f => !f.tucked && f.straightness >= 0.84).length
-  if (extended >= 3 && fingers.every(f => !f.curled)) {
-    if (!side || thumb.straightness < 0.80 || !palmFacesCamera(h, metric, palm, side)) return null
-    return { kind: 'open', side: side.categoryName, joints: h, centre, palm } satisfies OpenPalm
-  }
-  const indexReady = index.straightness >= 0.75 && index.reach >= 0.60 * scale && distance(h[8], h[5]) > 0.28 * palm
-  const middleReady = middle.straightness >= 0.77 && middle.reach >= 0.66 * scale &&
-    distance(h[12], h[9]) > 0.28 * palm && !middle.curled
-  if (!indexReady && !middleReady) return null
-  if (tuckedOutside + Number(indexReady && middle.tucked) < 2) return null
-
-  const thumbTip = tipEstimate(h, 4, palm)
-  let pointerBase: Point = indexReady ? h[5] : h[9]
-  let pointer = tipEstimate(h, indexReady ? 8 : 12, palm)
-  if (indexReady && middleReady) {
-    const middleTip = tipEstimate(h, 12, palm)
-    if (distance(pointer, middleTip) < 0.72 * palm &&
-        cosine(delta(pointer, h[5]), delta(middleTip, h[9])) > 0.83) {
-      pointer = blend(pointer, middleTip, 0.38)
-      pointerBase = blend(h[5], h[9], 0.38)
-    }
-  }
-  const tips = [thumbTip, pointer]
-  const rays = [delta(thumbTip, h[2]), delta(pointer, pointerBase)]
-  if (distance(thumbTip, pointer) < 0.60 * palm || Math.abs(cosine(rays[0], rays[1])) > 0.90) return null
-  return { kind: 'corner' as const, tips, rays, centre, palm }
+  const facingSide = side && extended >= 3 && fingers.every(f => !f.curled) &&
+    thumb.straightness >= 0.80 && thumb.reach >= 0.45 * palmLength(metric) && palmFacesCamera(h, metric, palm, side)
+    ? side.categoryName : undefined
+  return { joints: h, centre, palm, facingSide }
 }
 
-function openPalmFrame(a: OpenPalm, b: OpenPalm, aspect: number) {
-  if (a.side === b.side) return null
+function openPalmFrame(a: Palm, b: Palm, aspect: number) {
+  if (!a.facingSide || !b.facingSide || a.facingSide === b.facingSide) return null
   const gap = distance(a.centre, b.centre)
   if (gap < 1.1 * Math.max(a.palm, b.palm)) return null
   const along = { x: (b.centre.x - a.centre.x) / gap, y: (b.centre.y - a.centre.y) / gap }
   const across = { x: -along.y, y: along.x }
   // Use the inner palm edges for the gap and each hand's full silhouette for
   // its side length. These axes rotate with the pair, including in portrait.
-  const edge = (hand: OpenPalm, inward: number) => {
+  const edge = (hand: Palm, inward: number) => {
     const inset = Math.max(...palmBase.map(i => inward * dot(delta(hand.joints[i], hand.centre), along)))
     const heights = hand.joints.map(p => dot(delta(p, hand.centre), across))
     const corners = [Math.min(...heights), Math.max(...heights)].map(t => ({
@@ -143,9 +111,14 @@ function openPalmFrame(a: OpenPalm, b: OpenPalm, aspect: number) {
   return calculateROI([...first.corners, ...second.corners])
 }
 
-function facesFrame(rays: Point[], direction: Point) {
-  const scores = rays.map(ray => cosine(ray, direction))
-  return Math.max(...scores) > 0.2 && Math.min(...scores) > -0.28
+function isTwisted(a: Palm, b: Palm, previouslyTwisted: boolean) {
+  const towardsB = delta(b.centre, a.centre), towardsA = delta(a.centre, b.centre)
+  const thumbA = delta(a.joints[4], a.joints[2]), thumbB = delta(b.joints[4], b.joints[2])
+  const indexA = delta(a.joints[8], a.joints[5]), indexB = delta(b.joints[8], b.joints[5])
+  const thumbsIn = Math.min(cosine(thumbA, towardsB), cosine(thumbB, towardsA))
+  const indexTilt = Math.max(Math.abs(cosine(indexA, towardsB)), Math.abs(cosine(indexB, towardsA)))
+  return thumbsIn > (previouslyTwisted ? 0.64 : 0.76) && indexTilt < (previouslyTwisted ? 0.50 : 0.35) &&
+    cosine(indexA, indexB) < (previouslyTwisted ? -0.55 : -0.72)
 }
 
 export class GestureRecognizer {
@@ -159,44 +132,39 @@ export class GestureRecognizer {
     this.joinedTips = false
     this.twisted = false
     if (hands.length !== 2 || !Number.isFinite(aspect) || aspect <= 0) return null
-    const a = readHand(hands[0], aspect, worldHands?.[0], handedness?.[0]?.[0])
-    const b = readHand(hands[1], aspect, worldHands?.[1], handedness?.[1]?.[0])
-    if (!a || !b) return null
-    if (a.kind === 'open' || b.kind === 'open') {
-      return a.kind === 'open' && b.kind === 'open' ? openPalmFrame(a, b, aspect) : null
-    }
-    const palm = Math.min(a.palm, b.palm)
-    if (distance(a.centre, b.centre) < 0.8 * palm) return null
+    const [first, second] = hands
+    const tips = [first[4], first[8], second[4], second[8]]
+    if (!tips.every(finitePoint)) return null
 
-    // Only tips from different hands may form a shared corner. Hysteresis
-    // keeps small measurement changes from toggling the number of vertices.
-    const pairs = a.tips.flatMap((p, i) => b.tips.map((q, j) => ({ i, j, gap: distance(p, q) })))
-    const closest = pairs.reduce((best, pair) => pair.gap < best.gap ? pair : best)
-    const joinDistance = (previouslyJoined ? 0.47 : 0.32) * palm
-    let points: Point[]
-    if (closest.gap <= joinDistance) {
-      const p = a.tips[closest.i], q = b.tips[closest.j]
-      points = [{ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, a.tips[1 - closest.i], b.tips[1 - closest.j]]
-    } else {
-      const towardsB = delta(b.centre, a.centre), towardsA = delta(a.centre, b.centre)
-      if (!facesFrame(a.rays, towardsB) || !facesFrame(b.rays, towardsA)) return null
-      // Rolling one hand about the thumb axis leaves both thumbs pointing
-      // inward, but the index fingers now point across that axis in opposition.
-      const thumbsIn = Math.min(cosine(a.rays[0], towardsB), cosine(b.rays[0], towardsA))
-      const indexTilt = Math.max(Math.abs(cosine(a.rays[1], towardsB)), Math.abs(cosine(b.rays[1], towardsA)))
-      if (thumbsIn > (previouslyTwisted ? 0.64 : 0.76) && indexTilt < (previouslyTwisted ? 0.50 : 0.35) &&
-          cosine(a.rays[1], b.rays[1]) < (previouslyTwisted ? -0.55 : -0.72)) {
-        const diagonals = [a.tips[0], b.tips[0], a.tips[1], b.tips[1]]
-        const crossed = calculateHourglass(diagonals.map(p => ({ x: p.x / aspect, y: p.y })))
+    // Full skeletons can refine the shape. The four tips alone select a region.
+    const a = readPalm(first, aspect, worldHands?.[0], handedness?.[0]?.[0])
+    const b = readPalm(second, aspect, worldHands?.[1], handedness?.[1]?.[0])
+    if (a && b) {
+      const open = openPalmFrame(a, b, aspect)
+      if (open) return open
+
+      const pairs = [0, 1].flatMap(i => [2, 3].map(j => ({
+        i, j, gap: Math.hypot((tips[i].x - tips[j].x) * aspect, tips[i].y - tips[j].y),
+      })))
+      const closest = pairs.reduce((best, pair) => pair.gap < best.gap ? pair : best)
+      if (closest.gap <= (previouslyJoined ? 0.47 : 0.32) * Math.min(a.palm, b.palm)) {
+        const { i, j } = closest
+        const shared = { x: (tips[i].x + tips[j].x) / 2, y: (tips[i].y + tips[j].y) / 2 }
+        const otherTips = tips.filter((_, index) => index !== i && index !== j)
+        const triangle = calculateROI([shared, ...otherTips])
+        if (triangle) {
+          this.joinedTips = true
+          return triangle
+        }
+      }
+      if (isTwisted(a, b, previouslyTwisted)) {
+        const crossed = calculateHourglass([first[4], second[4], first[8], second[8]])
         if (crossed) {
           this.twisted = true
           return crossed
         }
       }
-      points = [...a.tips, ...b.tips]
     }
-    const roi = calculateROI(points.map(p => ({ x: p.x / aspect, y: p.y })))
-    this.joinedTips = roi !== null && closest.gap <= joinDistance
-    return roi
+    return calculateROI(tips) ?? fingertipBounds(tips)
   }
 }

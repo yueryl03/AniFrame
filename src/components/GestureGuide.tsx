@@ -21,10 +21,10 @@ export function GestureGuide({ close }: { close(): void }) {
         </svg>
       </div>
       <ol className="guide-steps">
-        <li><strong>Frame with two open palms</strong><p>Show both palms to the camera with fingers extended and wrists visible. Hold briefly to frame the space between your hands. Move them apart to widen it.</p></li>
-        <li><strong>Shape the frame with your fingertips</strong><p>Spread each thumb away from the index finger, curl the ring and little fingers, and angle the hands inward. Bring the index tips together for a triangle. The middle finger can also point alongside the index or take its place.</p></li>
+        <li><strong>Show both thumbs and index fingers</strong><p>The frame appears as soon as the camera tracks all four fingertips. Move them to shape the outline. Bring the two index tips together for a triangle.</p></li>
+        <li><strong>Frame the space between your palms</strong><p>Open both hands towards the camera with your wrists in view. Move your hands apart to widen the frame.</p></li>
         <li><strong>Twist for an hourglass</strong><p>Hold your hands side by side with both thumbs pointing inward. Turn one wrist so one index points up and the other down. Turn it back to open the frame again.</p></li>
-        <li><strong>Release the frame</strong><p>Close or lower either hand to clear the effect.</p></li>
+        <li><strong>Release the frame</strong><p>Move either hand out of view to clear the effect. Bring it back to frame again.</p></li>
       </ol>
       <button className="primary-button full" onClick={close}>Got it</button>
     </div>
