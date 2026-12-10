@@ -24,7 +24,8 @@ export const idleTelemetry: Telemetry = { fps: 0, hands: 0, tracking: 'idle', re
 const regionNames = { triangle: 'Triangle', quad: 'Quad', hourglass: 'Hourglass' } as const
 
 interface SessionEvents {
-  started(camera: CameraService): void
+  openingCamera(): void
+  started(camera: CameraService, styleStatus?: string): void
   report(data: Telemetry): void
   trackingError(): void
   failed(message: string): void
@@ -58,9 +59,30 @@ export class CameraSession {
   }
 
   async start(choice: CameraChoice) {
+    if (this.disposed) return
+    let model: HandTrackingService
+    try { model = await HandTrackingService.create() }
+    catch { throw new Error('Could not load the hand tracker. Check your connection and try again.') }
+    if (this.disposed) {
+      model.close()
+      return
+    }
+    this.tracking = model
+    // A different effect can be selected while its worker is loading.
+    while (!this.disposed) {
+      const effect = this.renderer.effect
+      if (!effect.prepare) break
+      try { await effect.prepare() }
+      catch (error) {
+        if (!this.disposed && this.renderer.effect === effect) throw error
+      }
+      if (this.renderer.effect === effect) break
+    }
+    if (this.disposed) return
+    this.events.openingCamera()
     await this.camera.start(choice, () => this.events.failed('Camera disconnected. Reconnect it and start again.'))
     if (this.disposed) return
-    this.events.started(this.camera)
+    this.events.started(this.camera, this.renderer.effect.status)
     this.fpsSince = performance.now()
     const video = this.camera.video
     if (typeof video.requestVideoFrameCallback === 'function') {
@@ -72,13 +94,6 @@ export class CameraSession {
       this.videoCallback = video.requestVideoFrameCallback(onVideoFrame)
     }
     this.raf = requestAnimationFrame(this.tick)
-    try {
-      const model = await HandTrackingService.create()
-      if (this.disposed) model.close()
-      else this.tracking = model
-    } catch {
-      if (!this.disposed) this.disableTracking()
-    }
   }
 
   private disableTracking() {
@@ -117,8 +132,7 @@ export class CameraSession {
         // React gets changed telemetry at up to 8 Hz. Pixels always render at frame rate.
         if (now - this.lastReport >= 125) {
           this.lastReport = now
-          const tracking: Tracking = this.trackingFailed ? 'unavailable' : !this.tracking ? 'loading'
-            : roi ? 'framed' : candidate ? 'holding' : 'searching'
+          const tracking: Tracking = this.trackingFailed ? 'unavailable' : roi ? 'framed' : candidate ? 'holding' : 'searching'
           const info = { tracking, hands: hands.length, fps: this.fps, styleStatus: this.renderer.effect.status,
             region: roi ? regionNames[roi.shape] + ' · ' + Math.round(roi.width * video.videoWidth) + ' × ' + Math.round(roi.height * video.videoHeight) : '—' }
           const old = this.lastTelemetry

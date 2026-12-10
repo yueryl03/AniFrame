@@ -33,7 +33,8 @@ export default function App() {
       <div className="workspace-grid">
         <CameraView canvas={canvas} camera={camera}/>
         <ControlPanel {...settings} mode={mode} setMode={setMode} setColour={selectColour} setOpacity={setOpacity} setDebug={setDebug}
-          styleStatus={camera.state === 'live' ? camera.telemetry.styleStatus ?? 'Frame a region to load the model' : 'Start the camera to use this style'}/>
+          styleStatus={camera.state === 'off' ? 'Start the camera to use this style' : camera.state === 'preparing'
+            ? 'Preparing models…' : camera.state === 'starting' ? 'Waiting for camera' : camera.telemetry.styleStatus ?? 'Waiting for gesture'}/>
       </div>
       <TrackingStatus data={camera.telemetry}/>
       <footer><span><LockKeyhole size={13}/>Camera frames stay on your device.</span><span className="mono">AniFrame <b>/</b> v0.1.0</span></footer>

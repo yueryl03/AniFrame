@@ -2,7 +2,7 @@ import { Focus, Hand, Radio, Scan } from 'lucide-react'
 import type { Telemetry, Tracking } from '../camera/CameraSession'
 
 const descriptions: Record<Tracking, string> = {
-  idle: 'Waiting for camera', loading: 'Loading tracker', searching: 'Waiting for gesture',
+  idle: 'Waiting for camera', loading: 'Preparing models', searching: 'Waiting for gesture',
   holding: 'Hold your frame', framed: 'Frame detected', unavailable: 'Tracker unavailable',
 }
 export function TrackingStatus({ data }: { data: Telemetry }) {

@@ -11,6 +11,8 @@ interface Snapshot {
 export class NeuralStyleEffect implements EffectProcessor {
   status = 'Frame a region to load the model'
   private worker?: Worker
+  private loading?: Promise<void>
+  private rejectLoad?: (reason: Error) => void
   private backend?: StyleBackend
   private failed = false
   private busy = false
@@ -31,14 +33,26 @@ export class NeuralStyleEffect implements EffectProcessor {
 
   constructor(private mode: StyleMode) {}
 
-  private start() {
+  prepare(): Promise<void> {
+    if (this.loading) return this.loading
     this.status = 'Loading model…'
-    this.worker = new Worker(new URL('./style.worker.ts', import.meta.url), { type: 'module' })
-    this.worker.onerror = () => this.fail()
-    this.worker.onmessageerror = () => this.fail()
-    this.worker.onmessage = (event: MessageEvent<StyleReply>) => this.receive(event.data)
-    const base = new URL(import.meta.env.BASE_URL, document.baseURI).href
-    this.worker.postMessage({ type: 'load', mode: this.mode, base } satisfies StyleRequest)
+    this.loading = new Promise<void>((resolve, reject) => {
+      this.rejectLoad = reject
+      try {
+        this.worker = new Worker(new URL('./style.worker.ts', import.meta.url), { type: 'module' })
+        this.worker.onerror = this.worker.onmessageerror = () => this.fail()
+        this.worker.onmessage = (event: MessageEvent<StyleReply>) => {
+          this.receive(event.data)
+          if (event.data.type === 'ready' && this.rejectLoad) {
+            this.rejectLoad = undefined
+            resolve()
+          }
+        }
+        const base = new URL(import.meta.env.BASE_URL, document.baseURI).href
+        this.worker.postMessage({ type: 'load', mode: this.mode, base } satisfies StyleRequest)
+      } catch { this.fail() }
+    })
+    return this.loading
   }
 
   private receive(reply: StyleReply) {
@@ -76,7 +90,7 @@ export class NeuralStyleEffect implements EffectProcessor {
     if (this.failed) return
     if (!settings.opacity) { this.reset(); return }
     try {
-      if (!this.worker) this.start()
+      if (!this.worker) void this.prepare().catch(() => { /* fail() sets the visible status */ })
       if (!this.backend) return
       const box = cropForStyle(roi, original.width, original.height)
       const last = this.latest
@@ -129,12 +143,17 @@ export class NeuralStyleEffect implements EffectProcessor {
   }
 
   private fail(message = 'Model unavailable. Switch effects to retry.') {
+    this.rejectLoad?.(new Error(message))
+    this.rejectLoad = undefined
     this.dispose()
     this.failed = true
     this.status = message
   }
 
   dispose() {
+    this.rejectLoad?.(new DOMException('Style loading was cancelled.', 'AbortError'))
+    this.rejectLoad = undefined
+    this.loading = undefined
     if (this.worker) {
       this.worker.onmessage = this.worker.onerror = this.worker.onmessageerror = null
       this.worker.terminate()

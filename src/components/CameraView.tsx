@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Activity, AlertCircle, Camera, FlipHorizontal2, LoaderCircle, Maximize, Minimize, Scan, Square, SwitchCamera } from 'lucide-react'
+import { Activity, AlertCircle, Camera, FlipHorizontal2, LoaderCircle, Maximize, Minimize, Scan, Square, SwitchCamera, X } from 'lucide-react'
 import type { CameraControls } from '../camera/useCamera'
 import { PixelCamera } from './PixelCamera'
+
+const standby = {
+  off: { title: 'Camera on standby', detail: 'Start your camera to enter the viewfinder.', badge: 'STANDBY' },
+  preparing: { title: 'Loading models', detail: 'Your camera will open when the models are ready.', badge: 'LOADING' },
+  starting: { title: 'Opening camera', detail: 'Allow camera access if prompted.', badge: 'CONNECTING' },
+}
 
 export function CameraView({ canvas, camera }: { canvas: RefObject<HTMLCanvasElement | null>; camera: CameraControls }) {
   const panel = useRef<HTMLElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const live = camera.state === 'live'
-  const starting = camera.state === 'starting'
+  const starting = camera.state === 'preparing' || camera.state === 'starting'
+  const screen = camera.state === 'live' ? null : standby[camera.state]
   useEffect(() => {
     const change = () => setFullscreen(document.fullscreenElement === panel.current)
     document.addEventListener('fullscreenchange', change)
@@ -38,18 +45,18 @@ export function CameraView({ canvas, camera }: { canvas: RefObject<HTMLCanvasEle
     </div>
     <div className={'preview ' + (live ? 'is-live' : 'standby')}>
       <canvas ref={canvas} className={'live-canvas' + (live ? '' : ' concealed')} aria-label="Live camera image with gesture-selected effect" />
-      {!live && <div className="standby-message">
-        <PixelCamera className="standby-camera" detail/>
-        <h3>{starting ? 'Starting camera' : 'Camera on standby'}</h3>
-        <p>{starting ? 'Allow camera access to continue.' : 'Start your camera to enter the viewfinder.'}</p>
+      {screen && <div className="standby-message" role="status">
+        {starting ? <LoaderCircle className="standby-camera motion-safe:animate-spin" aria-hidden="true"/> : <PixelCamera className="standby-camera" detail/>}
+        <h3>{screen.title}</h3>
+        <p>{screen.detail}</p>
       </div>}
       <div className="frame-corners" aria-hidden="true"><i/><i/><i/><i/></div>
-      <div className={'preview-status mono' + (live ? ' streaming' : '')}><span className="dot"/>{live ? 'LIVE' : starting ? 'CONNECTING' : 'STANDBY'}</div>
+      <div className={'preview-status mono' + (live ? ' streaming' : '')}><span className="dot"/>{screen?.badge ?? 'LIVE'}</div>
       <button className="fullscreen-button" onClick={() => void toggleFullscreen()} title={full ? 'Exit fullscreen' : 'Fullscreen'} aria-label={full ? 'Exit fullscreen' : 'Fullscreen'}>{full ? <Minimize size={17}/> : <Maximize size={17}/>}</button>
     </div>
     <div className="camera-actions">
       <button className="primary-button" onClick={() => camera.state === 'off' ? void camera.start() : camera.stop()}>
-        {live ? <Square size={15}/> : starting ? <LoaderCircle className="animate-spin" size={16}/> : <Camera size={17}/>}
+        {live ? <Square size={15}/> : starting ? <X size={16}/> : <Camera size={17}/>}
         {live ? 'Stop camera' : starting ? 'Cancel' : 'Start camera'}
       </button>
       <button className="secondary-button switch" disabled={starting || camera.singleCamera} title={camera.singleCamera ? 'Only one camera is available' : 'Switch camera'} onClick={camera.switchCamera}><SwitchCamera size={17}/><span>Switch camera</span></button>

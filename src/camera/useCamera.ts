@@ -17,7 +17,7 @@ function createProcessor(mode: FillMode) {
 export function useCamera(canvas: RefObject<HTMLCanvasElement | null>, effect: Omit<DisplaySettings, 'mirrored'>, mode: FillMode = 'solid') {
   const session = useRef<CameraSession | null>(null)
   useEffect(() => { session.current?.setEffect(createProcessor(mode)) }, [mode])
-  const [state, setState] = useState<'off' | 'starting' | 'live'>('off')
+  const [state, setState] = useState<'off' | 'preparing' | 'starting' | 'live'>('off')
   const [error, setError] = useState('')
   const [telemetry, setTelemetry] = useState(idleTelemetry)
   const [facing, setFacing] = useState<Facing>('user')
@@ -50,20 +50,25 @@ export function useCamera(canvas: RefObject<HTMLCanvasElement | null>, effect: O
   async function start(choice = preferred.current) {
     stop()
     if (!canvas.current) return
-    setState('starting')
+    setState('preparing')
+    setTelemetry({ ...idleTelemetry, tracking: 'loading' })
     try {
       const next = new CameraSession(canvas.current, createProcessor(mode), () => opts.current, {
-        started(camera) {
+        openingCamera() {
+          setState('starting')
+          setTelemetry(idleTelemetry)
+        },
+        started(camera, styleStatus) {
           setState('live')
           setFacing(camera.facing)
           setMirrored(camera.facing === 'user')
           opts.current.mirrored = camera.facing === 'user'
           preferred.current = { facing: camera.facing, deviceId: camera.deviceId || undefined }
           setSingleCamera(camera.devices.length === 1)
-          setTelemetry({ ...idleTelemetry, tracking: 'loading' })
+          setTelemetry({ ...idleTelemetry, tracking: 'searching', styleStatus })
         },
         report: setTelemetry,
-        trackingError() { setError('Hand tracking could not load. Stop and restart the camera to retry.') },
+        trackingError() { setError('Hand tracking stopped. Stop and restart the camera to retry.') },
         failed(message) { stop(); setError(message) },
       })
       session.current = next

@@ -15,6 +15,8 @@ export interface EffectSettings {
  */
 export interface EffectProcessor {
   readonly status?: string
+  /** Load resources for a preselected effect before requesting the camera. */
+  prepare?(): Promise<void>
   reset?(): void
   dispose?(): void
   apply(original: HTMLCanvasElement, roi: Readonly<ROI>, destination: CanvasRenderingContext2D, settings: Readonly<EffectSettings>, timestamp?: number): void
