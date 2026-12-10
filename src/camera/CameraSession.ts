@@ -17,9 +17,11 @@ export interface Telemetry {
   hands: number
   tracking: Tracking
   region: string
+  styleStatus?: string
 }
 
 export const idleTelemetry: Telemetry = { fps: 0, hands: 0, tracking: 'idle', region: '—' }
+const regionNames = { triangle: 'Triangle', quad: 'Quad', hourglass: 'Hourglass' } as const
 
 interface SessionEvents {
   started(camera: CameraService): void
@@ -48,6 +50,11 @@ export class CameraSession {
 
   constructor(canvas: HTMLCanvasElement, processor: EffectProcessor, private options: () => DisplaySettings, private events: SessionEvents) {
     this.renderer = new MaskRenderer(canvas, processor)
+  }
+
+  setEffect(processor: EffectProcessor) {
+    this.renderer.effect.dispose?.()
+    this.renderer.effect = processor
   }
 
   async start(choice: CameraChoice) {
@@ -91,14 +98,16 @@ export class CameraSession {
         this.processedFrame = id
         this.renderer.capture(video)
         const settings = this.options()
-        let hands: ReturnType<HandTrackingService['detect']> = []
+        let detection: ReturnType<HandTrackingService['detectFrame']> | undefined
         if (this.tracking) {
-          try { hands = this.tracking.detect(this.renderer.original, now) }
+          try { detection = this.tracking.detectFrame(this.renderer.original, now) }
           catch { this.disableTracking() }
         }
-        const candidate = this.recognizer.recognize(hands, video.videoWidth / video.videoHeight)
-        const roi = this.tracker.update(candidate, now)
-        this.renderer.render(roi, hands, settings.mirrored, settings.debug, settings)
+        const hands = detection?.landmarks ?? []
+        const aspect = video.videoWidth / video.videoHeight
+        const candidate = this.recognizer.recognize(hands, aspect, detection?.worldLandmarks)
+        const roi = this.tracker.update(candidate, now, aspect, hands.length < 2)
+        this.renderer.render(roi, hands, settings.mirrored, settings.debug, settings, now)
         this.frameCount++
         if (now - this.fpsSince >= 1000) {
           this.fps = Math.round(this.frameCount * 1000 / (now - this.fpsSince))
@@ -110,10 +119,10 @@ export class CameraSession {
           this.lastReport = now
           const tracking: Tracking = this.trackingFailed ? 'unavailable' : !this.tracking ? 'loading'
             : roi ? 'framed' : candidate ? 'holding' : 'searching'
-          const info = { tracking, hands: hands.length, fps: this.fps,
-            region: roi ? Math.round(roi.width * video.videoWidth) + ' × ' + Math.round(roi.height * video.videoHeight) : '—' }
+          const info = { tracking, hands: hands.length, fps: this.fps, styleStatus: this.renderer.effect.status,
+            region: roi ? regionNames[roi.shape] + ' · ' + Math.round(roi.width * video.videoWidth) + ' × ' + Math.round(roi.height * video.videoHeight) : '—' }
           const old = this.lastTelemetry
-          if (info.tracking !== old.tracking || info.hands !== old.hands || info.fps !== old.fps || info.region !== old.region) {
+          if (info.tracking !== old.tracking || info.hands !== old.hands || info.fps !== old.fps || info.region !== old.region || info.styleStatus !== old.styleStatus) {
             this.lastTelemetry = info
             this.events.report(info)
           }

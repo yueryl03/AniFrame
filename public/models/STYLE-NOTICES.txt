@@ -1,0 +1,24 @@
+AniFrame neural styles
+
+Mosaic and Candy are Fast Neural Style Transfer models from the ONNX Model Zoo,
+converted from the PyTorch examples. The upstream model guide credits Jennifer
+Wang as a contributor. The model guide specifies BSD-3-Clause and the Hugging
+Face model cards also carry the repository's Apache-2.0 metadata. Both notices
+are included with this distribution.
+
+https://github.com/onnx/models/tree/main/validated/vision/style_transfer/fast_neural_style
+https://github.com/pytorch/examples/tree/main/fast_neural_style
+https://huggingface.co/onnxmodelzoo/mosaic-9
+https://huggingface.co/onnxmodelzoo/candy-9
+
+AniFrame modifications: the crop height and width are dynamic. Initializers
+remain in the graph as fixed weights and are removed from the public input list.
+The trained parameters are unchanged. See scripts/prepare-style-model.py.
+
+Original SHA-256
+mosaic-9.onnx fa646dedade881243f8d5a2ceb7de2b93675b21fc24f7482894ac4851a9a0a47
+candy-9.onnx  9d11a3529d1e547da6ae07201d93484dbab2ec0a3614535752c8f40f0fe2968a
+
+Bundled SHA-256
+mosaic.onnx   4b5329c9997d31b46841ae289955fd4e0d4252c6c1a282a1012e7d94f021ef1f
+candy.onnx    331a88f9548489d8ee9545475bf4a14e8544f15b8e370f563385af7b4659983e

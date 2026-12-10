@@ -1,6 +1,6 @@
 # AniFrame
 
-AniFrame is a browser-based gesture-controlled camera. Form a frame with both hands to fill the selected rectangle with lavender (`#AE79EE`). Colour, opacity and landmark debugging are adjustable while the camera runs.
+AniFrame is a browser-based gesture-controlled camera. Form a frame with both hands to fill the selected polygon with lavender (`#AE79EE`). Use **Effect processor** to switch between solid colour, animated rainbow, **Mosaic** and **Candy**. The two neural styles transform the actual camera image inside the frame. All four effects support opacity and the numbered hand overlay.
 
 ## Run locally
 
@@ -11,20 +11,20 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite, select **Start camera**, and grant camera access. The model, WebAssembly, fonts and standby artwork are served from the app's own origin. Installation copies the matching MediaPipe runtime into `public/vision/wasm/`.
+Open the local URL printed by Vite, select **Start camera**, and grant camera access. The model, WebAssembly, fonts and standby artwork are served from the app's own origin. Installation copies the matching MediaPipe and ONNX Runtime Web assets into `public/vision/`. The trained models are included. No account, API key or Python installation is needed to run the studio.
 
 For a phone or tablet, serve the app over HTTPS. Desktop loopback addresses such as `localhost` also support webcam access. A plain HTTP LAN address generally cannot request a camera.
 
 ## Use the studio
 
-1. Face both palms towards the camera. Extend both thumbs and index fingers into L shapes and curl the remaining fingers.
-2. Place the L shapes at opposite corners of your intended frame, with the extended fingers pointing along its edges towards the inside. Hold the pose briefly.
-3. Move your hands to move or resize the fill. Release either hand to clear it.
-4. Choose a preset or click the hex colour field to open the colour picker. Opacity ranges from transparent to fully opaque.
-5. Turn on **Debug mode** to display all 21 landmarks and their connections on each hand. Green points mark the thumb tip (4) and index tip (8).
+1. Face both palms towards the camera. Keep your wrists visible, spread each thumb and index finger, and curl the ring and little fingers. You can point with the middle finger when your index is bent, or extend the index and middle fingers together.
+2. Angle the hands towards each other. Four separated outer tips define a quadrilateral, including a rectangle or trapezoid. For a triangle, bring your index fingertips together and keep the thumbs apart. Joining the thumbs with the index fingers apart also works. Hold briefly.
+3. For an hourglass, hold your hands side by side, thumbs pointing inward. Turn one wrist until one index finger points up and the other down. The two coloured lobes meet where the thumb-to-thumb and index-to-index lines cross. Untwist to return to a quadrilateral, or relax either hand to clear the effect.
+4. Choose **Rainbow** in the colour palette for a continuously moving spectrum. It also animates when you hold your hands still. Click it again to restore the last solid colour, select any swatch, or use the colour picker. For neural styling, open **Effect processor** and choose **Mosaic** for coloured tile outlines or **Candy** for bright painterly textures. Hold a frame to load the model. The preview under the selector shows a sample from the selected model. The opacity slider blends any effect with the original scene.
+5. **Hand landmarks** in Effect controls shows a colour-coded skeleton and joint IDs **00–20** for every detected hand. It starts enabled. The switch hides or shows the overlay while detection and effects continue. Labels stay upright when mirrored.
 6. Use **Switch camera** to select the facing preference before starting, or cycle available video devices during capture. Front-facing video starts mirrored. The mirror control beside the facing label can reverse it. **Fullscreen** expands the viewfinder and **Stop camera** releases the camera.
 
-The tracking status panel shows the detected hand count, gesture state and selected dimensions in source pixels. FPS measures processed camera frames per second.
+The tracking status panel distinguishes no hands, one hand and two hands awaiting a framing pose. It reports polygon type and visible bounding dimensions in source pixels when a frame is active. Viewfinder FPS measures processed camera frames per second. The style panel separately counts distinct inference results actually drawn per second.
 
 ## Source layout
 
@@ -36,14 +36,21 @@ src/
     useCamera.ts           React controls and session ownership
   tracking/
     HandTrackingService.ts MediaPipe Hand Landmarker in VIDEO mode, up to two hands
-    GestureRecognizer.ts   Finger configuration, pair validation and four-tip bounds
-    ROITracker.ts          Activation hold and time-based smoothing
+    HandSearch.ts          Full-frame detection and overlapping-window reacquisition
+    GestureRecognizer.ts   Full-hand articulation, inward framing and fingertip contact
+    polygon.ts             Convex outlines, crossed hourglass lobes and visible bounds
+    ROITracker.ts          Activation hold and per-vertex smoothing
     types.ts               Source-normalised geometry
   rendering/
-    MaskRenderer.ts        Original-frame capture, compositing and debug drawing
+    MaskRenderer.ts        Original-frame capture and effect compositing
+    HandLandmarks.ts       Numbered joint overlay and label placement
   effects/
     EffectProcessor.ts     Replaceable per-region processing contract
     SolidColorEffect.ts    Solid colour and opacity
+    RainbowEffect.ts       Animated gradient driven by frame timestamps
+    NeuralStyleEffect.ts   Cropped snapshots, result lifetime and compositing
+    style.worker.ts        Local WebGPU or WASM inference in a dedicated worker
+    styleFrames.ts         Crop geometry, RGB tensor conversion and worker messages
   components/
     CameraView.tsx         Canvas viewfinder and camera controls
     ControlPanel.tsx       Effect and debug settings
@@ -55,8 +62,8 @@ src/
   styles.css               Tailwind and responsive studio styles
 public/
   assets/                  Standby artwork
-  models/                  Bundled hand landmark model
-  vision/wasm/             Generated during npm install
+  models/                  Hand model, Mosaic and Candy weights and notices
+  vision/                  MediaPipe and ONNX Runtime assets prepared by npm install
 scripts/prepare-vision.mjs Local WebAssembly setup
 tests/                     Gesture geometry and ROI tracker unit tests
 ```
@@ -65,15 +72,27 @@ tests/                     Gesture geometry and ROI tracker unit tests
 
 Each new decoded frame is drawn to a separate, unmirrored source canvas at the camera's native dimensions. A `requestAnimationFrame` loop consumes the latest presented frame once. It uses `requestVideoFrameCallback` when available and falls back to the decoded-frame counter or video timestamp. Hand detection and drawing run outside React. The UI only receives changed telemetry, at most eight times per second.
 
-The recognizer measures finger angles in aspect-corrected coordinates. It checks extension, thumb–index separation, curled fingers and inward-facing edges. It bounds the four fingertips, clips the bounds to the image and requires at least 9% of frame width, 8.5% of height and 1.6% of frame area. Activation requires three valid samples spanning at least 110 ms. Once active, exponential smoothing uses a 65 ms time constant. A rejected or missing gesture clears the region on that processed frame.
+The detector requests up to two hands with palm detection and presence thresholds of 0.45 and a tracking threshold of 0.50. One inference supplies both screen landmarks and 3D world landmarks. After 300 ms with fewer than two hands, the detector searches overlapping portions of the image on successive frames. Each new video frame still runs one inference. Recovered joints are mapped back into source coordinates. Only the preceding window (at most 150 ms old) can contribute a second hand. Palm-joint distances remove duplicates in the overlap. When local search also falls short, detection returns to the full image. Hand counts and numbered joints are available even when the pose does not form a frame.
 
-The renderer applies one shared mirror transform to the camera image, effect and debug landmarks. CSS fits the entire output canvas inside the viewfinder with its source aspect ratio. Resizing and fullscreen preserve alignment.
+The recognizer uses all 21 landmarks on each hand. The wrist and knuckles establish scale and hand centre. Each finger's full joint chain measures reach and curvature in 3D, with aspect-corrected image landmarks as a fallback. Screen-space finger chains position the corners. An extended index finger or middle finger can pair with the thumb. When both point alongside one another, their tips and bases jointly locate the pointer edge. Curling the other fingers distinguishes intentional framing from open palms.
+
+For triangles and quadrilaterals, the outer fingertip estimates define a convex polygon. For the twisted pose, both thumbs must face inward and the index fingers must point in opposing directions across the line between the palms. Their corresponding fingertip connections must intersect inside both segments. Each lobe is clipped and measured individually. The canvas uses the even-odd fill rule. When tips from different hands approach within 32% of the smaller palm length, their midpoint becomes a shared triangle corner. They separate again beyond 47% to prevent flicker. Rotating the hands rotates the outline. Visible polygon area must cover at least 0.35% of the frame, with width and height each at least 4.5% of the corresponding frame dimension.
+
+Activation requires three valid samples spanning at least 110 ms. The tracker matches corresponding corners and smooths them with a 65 ms time constant. Changing shape adopts the new outline immediately. The hourglass keeps its crossed tip pairs while smoothing, including when hand detection order changes. Releasing either hand clears the fill on that processed frame. If the detector briefly loses a hand, the overlay disappears immediately. A similar pose reacquired within 150 ms can resume without another activation hold.
+
+The renderer mirrors camera pixels and effects together. Landmark nodes follow the same position transform, while their numbered labels are drawn upright in display coordinates. CSS fits the entire output canvas inside the viewfinder with its source aspect ratio. Resizing and fullscreen preserve alignment.
 
 ### Replace the effect
 
-Implement `EffectProcessor.apply(original, roi, destination, settings)` and inject the processor when constructing `CameraSession` in `useCamera.ts`. The renderer supplies the original source canvas, a normalised ROI and a destination context clipped to that region. Draw in unmirrored source pixels. The renderer owns the context transform and restores its state after the call.
+Implement `EffectProcessor.apply(original, roi, destination, settings, timestamp)` and register the processor in `useCamera.ts`. The frame timestamp is in milliseconds. A running session can switch processors while retaining its camera and tracking state. The renderer supplies the original source canvas, a normalised ROI with ordered polygon vertices and a destination context clipped to that polygon. The ROI also carries the visible bounding box for cropping source pixels. Draw in unmirrored source pixels. The renderer owns the context transform and restores its state after the call.
 
-Treat `original` as read-only. It is reused on the next video frame. A future asynchronous processor can snapshot the required pixels before returning, tag results with the source frame and discard stale results when the gesture changes. The hand tracker and gesture recognizer are independent of the processor.
+Treat `original` as read-only. It is reused on the next video frame. A processor may implement `reset()` to invalidate snapshots when the gesture is released and `dispose()` to release resources on replacement or camera shutdown.
+
+### How neural styling stays aligned
+
+The first active gesture loads only the selected weights (about 6.7 MB) and starts a local worker. ONNX Runtime uses WebGPU when available and falls back to single-threaded WebAssembly. The worker receives RGB pixels from a crop around the polygon with a small context margin. The crop keeps the camera aspect proportions and its dimensions are rounded for the strided convolutions. Its initial long edge is at most 224 pixels on GPU or 128 on CPU. The processor reduces this budget when inference falls behind.
+
+Only one snapshot is in flight. The camera and hand tracker keep processing new frames while the worker runs. Each result is drawn at the source location that produced it, with the current shape, mirror transform, even-odd clipping and opacity. Results expire after 450 ms and are skipped if the shape or bounds have changed substantially. Releasing the gesture invalidates pending output. A load failure leaves the camera usable. Select another effect and reselect the style to retry.
 
 ## Verify and build
 
@@ -83,14 +102,26 @@ npm run build
 npm run preview
 ```
 
-The tests cover valid and invalid hand configurations, mirrored inputs, portrait and landscape aspect ratios, four-tip bounds, clipping, small regions, delayed activation, smoothing and release. The production build is a static site in `dist/`.
+The tests cover valid and invalid hand configurations, mirrored inputs, portrait and landscape aspect ratios, tilted quadrilaterals, fingertip contact and separation, triangle selection, twists and untwists, visible hourglass lobes, polygon clipping, small or degenerate regions, delayed activation, per-corner smoothing, animated colour, alternative pointer fingers, crop coordinate transforms, hand deduplication and short tracking interruptions. The neural tests also execute both bundled ONNX files against changing non-square inputs, check RGB conversion and exercise pending-frame invalidation. The production build is a static site in `dist/`.
+
+### Browser measurements
+
+In a local production-build test, a 960 × 480 simulated 24 FPS camera showed a pair of photographed hands with moving content between them. MediaPipe, the numbered landmark overlay, gesture recognition, mirroring and real model inference ran together. In steady eight-second WebGPU samples with a stable framing gesture, Mosaic displayed 193 fresh style frames in 8.01 seconds (24.1 FPS) and Candy displayed 140 in 8.00 seconds (17.5 FPS). The camera preview delivered 23–24 FPS. A busier run with intermittent tracking delivered about 8 fresh Mosaic frames per second. These measurements depend on hardware, crop size, system load and whether both hands maintain the gesture.
+
+Separate pixel checks exercised both networks on triangle, quadrilateral and hourglass masks, including mirror transforms. Both WebGPU and single-threaded WASM preserved every pixel outside the rasterised mask. The original frame stayed intact and zero opacity or gesture release restored the complete live image. These checks used a simulated input stream.
 
 ## Camera and tracking issues
 
 - **Access blocked** — Allow camera access for this origin in the browser's site settings, then restart the camera.
 - **Camera unavailable** — Connect a camera, close other applications using it or choose another camera.
 - **Tracking unavailable** — Check that installation completed and the local model and WASM files are accessible. Stop and restart the camera. MediaPipe attempts GPU acceleration first and can fall back to CPU.
-- **Hands detected, waiting for gesture** — Keep both hands visible, spread the frame wider, tuck the other fingers and use the debug overlay to check fingertip positions.
+- **Hands detected, waiting for gesture** — Keep both hands visible, spread the frame wider, curl the ring and little fingers and use **Hand landmarks** to check which fingers are visible.
+
+## Neural model sources
+
+Mosaic and Candy are feed-forward Fast Neural Style Transfer networks. Both are bundled locally. The model-specific guide lists BSD-3-Clause and the Hugging Face metadata labels the distributions Apache-2.0. Both notices and the original and bundled SHA-256 hashes are in `public/models/`. AniFrame makes the spatial dimensions dynamic and uses the original trained parameters. To reproduce the conversion, run `python scripts/prepare-style-model.py <official-model.onnx> <output.onnx>` in an environment with `onnx==1.19.1`. [Mosaic](https://huggingface.co/onnxmodelzoo/mosaic-9) · [Candy](https://huggingface.co/onnxmodelzoo/candy-9) · [Model Zoo implementation notes](https://github.com/onnx/models/tree/main/validated/vision/style_transfer/fast_neural_style)
+
+AnimeGANv2 is a candidate for a future anime scene style. Its authors offer it for non-commercial use and request separate authorisation for commercial use. [AnimeGANv2 terms and examples](https://github.com/TachibanaYoshino/AnimeGANv2#license)
 
 ## Model and artwork
 

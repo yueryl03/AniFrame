@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { calculateROI, GestureRecognizer } from '../src/tracking/GestureRecognizer'
+import { GestureRecognizer } from '../src/tracking/GestureRecognizer'
+import { calculateHourglass, calculateROI } from '../src/tracking/polygon'
 import type { Point } from '../src/tracking/types'
 
 // Index points up, thumb points right, and the other three fingers curl down.
@@ -23,10 +24,14 @@ const right = () => corner(735, 225, -1)
 const read = (a = left(), b = right()) => recognizer.recognize([a, b], aspect)
 
 describe('two-hand framing', () => {
-  it('uses the thumb and index tips of two inward-facing corners', () => {
+  it('fits a four-sided outline to the extended fingertips', () => {
     const a = left(), b = right()
-    expect(read(a, b)).toEqual(calculateROI([a[4], a[8], b[4], b[8]]))
-    expect(read(a, b)).not.toBeNull()
+    const result = read(a, b)!
+    expect(result.vertices).toHaveLength(4)
+    for (const tip of [a[4], a[8], b[4], b[8]]) {
+      const nearest = Math.min(...result.vertices.map(p => Math.hypot(p.x - tip.x, p.y - tip.y)))
+      expect(nearest).toBeLessThan(.012)
+    }
   })
   it('is independent of detection order', () => expect(read(right(), left())).toEqual(read()))
   it('supports mirrored coordinates', () => {
@@ -48,7 +53,7 @@ describe('two-hand framing', () => {
     function open(hand: Point[]) {
       for (const base of [9, 13, 17]) {
         const p = hand[base], j = hand[base + 1]
-        hand[base + 3] = { x: p.x + 3 * (j.x - p.x), y: p.y + 3 * (j.y - p.y) }
+        for (const n of [2, 3]) hand[base + n] = { x: p.x + n * (j.x - p.x), y: p.y + n * (j.y - p.y) }
       }
       return hand
     }
@@ -81,23 +86,154 @@ describe('two-hand framing', () => {
   })
 })
 
-describe('four-tip ROI', () => {
+function sideBySide(gap: number) {
+  const a = corner(500 - 68 - gap / 2, 360, 1)
+  return [a, a.map(p => ({ x: 1 - p.x, y: p.y }))]
+}
+
+describe('whole-hand pose and polygon selection', () => {
+  function withMiddleExtended() {
+    const hand = left()
+    for (let n = 1; n <= 3; n++) {
+      hand[9 + n] = { x: hand[9].x + hand[5 + n].x - hand[5].x, y: hand[9].y + hand[5 + n].y - hand[5].y }
+    }
+    return hand
+  }
+  it('uses the middle finger to place a corner when the index is folded', () => {
+    const hand = withMiddleExtended()
+    hand[8] = { ...hand[5] }
+    const result = read(hand)!
+    expect(result.shape).toBe('quad')
+    expect(Math.min(...result.vertices.map(p => Math.hypot(p.x - hand[12].x, p.y - hand[12].y)))).toBeLessThan(.012)
+  })
+  it('places the corner between aligned index and middle fingers', () => {
+    const hand = withMiddleExtended()
+    const joint = read(hand)!.vertices.find(p => p.y < hand[5].y && p.x < hand[4].x)!
+    expect(joint.x).toBeGreaterThan(hand[12].x)
+    expect(joint.x).toBeLessThan(hand[8].x - .003)
+  })
+  it('uses 3D articulation independently of projected depth noise and handles absent world data', () => {
+    const hands = [left(), right()]
+    const world = hands.map(hand => hand.map(p => ({ x: p.x * aspect * .3, y: p.y * .3, z: 0 })))
+    const input = hands.map(hand => hand.map(p => ({ ...p, z: 0 })))
+    input[0][7].z = -.1
+    expect(recognizer.recognize(input, aspect, world)?.shape).toBe('quad')
+    expect(recognizer.recognize(input, aspect, [[], []])).toBeNull()
+    expect(recognizer.recognize(hands, aspect, [[], []])?.shape).toBe('quad')
+  })
+  it('follows a twist and untwist while preserving neutral frames and fingertip contact', () => {
+    const detector = new GestureRecognizer()
+    const [a, b] = sideBySide(155)
+    const rolled = b.map(p => ({ x: p.x, y: 2 * (360 / 700) - p.y }))
+    expect(detector.recognize([a,b], aspect)?.shape).toBe('quad')
+    expect(detector.recognize([a,rolled], aspect)?.shape).toBe('hourglass')
+    expect(detector.recognize([rolled,a], aspect)?.shape).toBe('hourglass')
+    const mirror = (hand: Point[]) => hand.map(p => ({ x: 1 - p.x, y: p.y }))
+    expect(detector.recognize([mirror(a), mirror(rolled)], aspect)?.shape).toBe('hourglass')
+    expect(detector.recognize([a,b], aspect)?.shape).toBe('quad')
+    expect(detector.recognize(sideBySide(2), aspect)?.shape).toBe('triangle')
+    expect(detector.recognize([a], aspect)).toBeNull()
+  })
+  it('preserves the ordinary diagonal corner pose', () => expect(read()?.shape).toBe('quad'))
+  it('accepts rotated framing without screen-axis alignment', () => {
+    const rotate = (h: Point[]) => h.map(p => {
+      const x = (p.x - .5) * aspect, y = p.y - .5, angle = Math.PI / 4
+      return { x: .5 + (x * Math.cos(angle) - y * Math.sin(angle)) / aspect, y: .5 + x * Math.sin(angle) + y * Math.cos(angle) }
+    })
+    expect(read(rotate(left()), rotate(right()))?.vertices).toHaveLength(4)
+  })
+  it('uses the distal index joint even when the fingertip is unchanged', () => {
+    const a = left()
+    a[7] = { x: a[7].x + .08, y: a[7].y + .05 }
+    expect(read(a)).toBeNull()
+  })
+  it('uses the thumb base even when the tip and IP joint are unchanged', () => {
+    const a = left()
+    a[1] = { ...a[4] }
+    expect(read(a)).toBeNull()
+  })
+  it('uses joint depth to detect a folded finger with an unchanged 2D outline', () => {
+    const a = left().map(p => ({ ...p, z: 0 }))
+    a[7].z = -.09
+    expect(read(a)).toBeNull()
+  })
+  it('accepts a trapezoid formed by two hands at the same height', () => {
+    const roi = recognizer.recognize(sideBySide(75), aspect)!
+    expect(roi.vertices).toHaveLength(4)
+    const sorted = [...roi.vertices].sort((a, b) => a.y - b.y)
+    expect(Math.abs(sorted[1].x - sorted[0].x)).toBeGreaterThan(Math.abs(sorted[3].x - sorted[2].x))
+  })
+  it('joins nearby thumbs and uses hysteresis when the hands separate', () => {
+    const detector = new GestureRecognizer()
+    expect(detector.recognize(sideBySide(4), aspect)?.vertices).toHaveLength(3)
+    expect(detector.recognize(sideBySide(20), aspect)?.vertices).toHaveLength(3)
+    expect(detector.recognize(sideBySide(48), aspect)?.vertices).toHaveLength(4)
+    expect(detector.recognize(sideBySide(20), aspect)?.vertices).toHaveLength(4)
+    expect(detector.recognize(sideBySide(4), aspect)?.vertices).toHaveLength(3)
+    expect(detector.recognize([], aspect)).toBeNull()
+    expect(detector.recognize(sideBySide(20), aspect)?.vertices).toHaveLength(4)
+  })
+  it('forms a triangle with touching index tips and separated thumbs', () => {
+    const angle = Math.PI / 5
+    const a = pose.map(([x,y]) => {
+      const dx = pose[8][0] - x, dy = y - pose[8][1]
+      return { x: .497 + (dx * Math.cos(angle) - dy * Math.sin(angle)) / 1000,
+        y: .42 + (dx * Math.sin(angle) + dy * Math.cos(angle)) / 700 }
+    })
+    expect(read(a, a.map(p => ({ x: 1 - p.x, y: p.y })))?.vertices).toHaveLength(3)
+  })
+})
+
+describe('polygon ROI', () => {
   const box = (x: number, y: number, w: number, h: number) => [
     { x, y }, { x: x + w, y }, { x, y: y + h }, { x: x + w, y: y + h },
   ]
-  it('bounds all four tips independently of order', () => {
+  it('orders the hull independently of input order', () => {
     const tips = box(.125, .25, .5, .375)
-    expect(calculateROI([tips[2], tips[1], tips[0], tips[3]])).toEqual({ x: .125, y: .25, width: .5, height: .375 })
+    const roi = calculateROI([tips[2], tips[1], tips[0], tips[3]])
+    expect(roi).toEqual({ shape: 'quad', x: .125, y: .25, width: .5, height: .375, vertices: [tips[0], tips[1], tips[3], tips[2]] })
   })
-  it('clips to the source frame', () => {
-    expect(calculateROI(box(-.25, -.125, 1.5, 1.5))).toEqual({ x: 0, y: 0, width: 1, height: 1 })
+  it('clips the sampling bounds to the actual visible polygon', () => {
+    const tri = [{ x: -.5, y: .25 }, { x: .5, y: .5 }, { x: -.5, y: .75 }]
+    expect(calculateROI(tri)).toMatchObject({ x: 0, y: .375, width: .5, height: .25 })
   })
-  it.each([[.04, .7], [.9, .04], [.1, .1]])('rejects undersized regions (%f × %f)', (w, h) => {
+  it.each([[.04, .7], [.9, .04], [.06, .055]])('rejects undersized regions (%f × %f)', (w, h) => {
     expect(calculateROI(box(.1, .1, w, h))).toBeNull()
   })
   it('rejects a region outside the visible image', () => expect(calculateROI(box(-.6, .2, .4, .5))).toBeNull())
-  it('requires four finite tips', () => {
-    expect(calculateROI(box(.1, .2, .3, .4).slice(1))).toBeNull()
+  it('rejects a sliver even when its bounding box is large', () => {
+    expect(calculateROI([{ x: .1, y: .1 }, { x: .8, y: .8 }, { x: .5, y: .501 }])).toBeNull()
+  })
+  it('handles an interior or coincident fourth point without crossing edges', () => {
+    const triangle = [{ x: .2, y: .1 }, { x: .7, y: .9 }, { x: .1, y: .8 }]
+    expect(calculateROI([...triangle, triangle[0]])).toEqual(calculateROI(triangle))
+    expect(calculateROI([...triangle, { x: .3, y: .6 }])).toEqual(calculateROI(triangle))
+  })
+  it('requires at least three finite points', () => {
+    expect(calculateROI(box(.1, .2, .3, .4).slice(2))).toBeNull()
     expect(calculateROI(box(Infinity, .2, .3, .4))).toBeNull()
+  })
+})
+
+describe('hourglass outline', () => {
+  const a = { x: .2, y: .8 }, b = { x: .8, y: .2 }, c = { x: .2, y: .2 }, d = { x: .8, y: .8 }
+  it('keeps crossing edges and measures both lobes even when their signed areas cancel', () => {
+    const roi = calculateHourglass([a,b,c,d])!
+    expect(roi.shape).toBe('hourglass')
+    expect(roi.vertices).toEqual([a,b,c,d])
+    expect(roi.width).toBeCloseTo(.6)
+    expect(roi.height).toBeCloseTo(.6)
+  })
+  it('clips the lobes individually at the edge of the frame', () => {
+    const shifted = [a,b,c,d].map(p => ({ x: p.x - .55, y: p.y }))
+    const roi = calculateHourglass(shifted)!
+    expect(roi.x).toBe(0)
+    expect(roi.width).toBeCloseTo(.25)
+  })
+  it('rejects uncrossed diagonals, endpoint contact and tiny or invisible lobes', () => {
+    expect(calculateHourglass([a,c,b,d])).toBeNull()
+    expect(calculateHourglass([a,b,b,d])).toBeNull()
+    expect(calculateHourglass([a,b,c,d].map(p => ({ x: p.x / 10, y: p.y / 10 })))).toBeNull()
+    expect(calculateHourglass([a,b,c,d].map(p => ({ ...p, x: p.x + 1 })))).toBeNull()
   })
 })

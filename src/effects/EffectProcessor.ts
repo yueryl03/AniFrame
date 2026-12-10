@@ -1,13 +1,20 @@
 import type { ROI } from '../tracking/types'
 
+export type StyleMode = 'mosaic' | 'candy'
+export type FillMode = 'solid' | 'rainbow' | StyleMode
+
 export interface EffectSettings {
   colour: string
   opacity: number
 }
 
 /** Source pixels are read-only and valid until the next frame.
- * The destination uses unmirrored source-pixel units and is clipped to the ROI.
+ * The destination uses unmirrored source-pixel units and is clipped to the
+ * polygon in roi.vertices. The visible bounding box is available for sampling.
  */
 export interface EffectProcessor {
-  apply(original: HTMLCanvasElement, roi: Readonly<ROI>, destination: CanvasRenderingContext2D, settings: Readonly<EffectSettings>): void
+  readonly status?: string
+  reset?(): void
+  dispose?(): void
+  apply(original: HTMLCanvasElement, roi: Readonly<ROI>, destination: CanvasRenderingContext2D, settings: Readonly<EffectSettings>, timestamp?: number): void
 }

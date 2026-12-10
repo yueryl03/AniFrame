@@ -2,9 +2,19 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { CameraSession, idleTelemetry, type DisplaySettings } from './CameraSession'
 import { cameraError, type CameraChoice, type Facing } from './CameraService'
 import { SolidColorEffect } from '../effects/SolidColorEffect'
+import { RainbowEffect } from '../effects/RainbowEffect'
+import { NeuralStyleEffect } from '../effects/NeuralStyleEffect'
+import type { FillMode } from '../effects/EffectProcessor'
 
-export function useCamera(canvas: RefObject<HTMLCanvasElement | null>, effect: Omit<DisplaySettings, 'mirrored'>) {
+function createProcessor(mode: FillMode) {
+  if (mode === 'solid') return new SolidColorEffect()
+  if (mode === 'rainbow') return new RainbowEffect()
+  return new NeuralStyleEffect(mode)
+}
+
+export function useCamera(canvas: RefObject<HTMLCanvasElement | null>, effect: Omit<DisplaySettings, 'mirrored'>, mode: FillMode = 'solid') {
   const session = useRef<CameraSession | null>(null)
+  useEffect(() => { session.current?.setEffect(createProcessor(mode)) }, [mode])
   const [state, setState] = useState<'off' | 'starting' | 'live'>('off')
   const [error, setError] = useState('')
   const [telemetry, setTelemetry] = useState(idleTelemetry)
@@ -40,7 +50,7 @@ export function useCamera(canvas: RefObject<HTMLCanvasElement | null>, effect: O
     if (!canvas.current) return
     setState('starting')
     try {
-      const next = new CameraSession(canvas.current, new SolidColorEffect(), () => opts.current, {
+      const next = new CameraSession(canvas.current, createProcessor(mode), () => opts.current, {
         started(camera) {
           setState('live')
           setFacing(camera.facing)
