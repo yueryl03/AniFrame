@@ -49,16 +49,6 @@ describe('two-hand framing', () => {
     expect(recognizer.recognize([left()], aspect)).toBeNull()
     expect(read(left().slice(1))).toBeNull()
   })
-  it('rejects two open palms', () => {
-    function open(hand: Point[]) {
-      for (const base of [9, 13, 17]) {
-        const p = hand[base], j = hand[base + 1]
-        for (const n of [2, 3]) hand[base + n] = { x: p.x + n * (j.x - p.x), y: p.y + n * (j.y - p.y) }
-      }
-      return hand
-    }
-    expect(read(open(left()), open(right()))).toBeNull()
-  })
   it('rejects a bent index finger', () => {
     const hand = left()
     hand[8] = { ...hand[5] }
@@ -83,6 +73,66 @@ describe('two-hand framing', () => {
     const hand = left()
     hand[2].x = NaN
     expect(read(hand)).toBeNull()
+  })
+})
+
+describe('two open palms facing the camera', () => {
+  const r = [{ categoryName: 'Right', score: .95 }], l = [{ categoryName: 'Left', score: .95 }]
+  function open(x: number, direction: number, y = 350, width = 1000, height = 700) {
+    const joints = [...pose.slice(0, 9),
+      [-12, 4], [-14, -26], [-16, -49], [-18, -73],
+      [-26, 10], [-29, -15], [-32, -36], [-35, -55],
+      [-39, 18], [-43, 0], [-47, -14], [-50, -30]]
+    return joints.map(([dx, dy]) => ({ x: (x + dx * direction) / width, y: (y + dy) / height }))
+  }
+  const a = () => open(220, 1), b = () => open(780, -1)
+  const frame = (first = a(), second = b(), sides = [r, l]) =>
+    recognizer.recognize([first, second], aspect, undefined, sides)
+  it('places a quad between the palms from the highest fingertip to the wrist', () => {
+    const result = frame()!
+    expect(result.shape).toBe('quad')
+    expect(result.x).toBeCloseTo(a()[5].x)
+    expect(result.x + result.width).toBeCloseTo(b()[5].x)
+    expect(result.y).toBeCloseTo(a()[12].y)
+    expect(result.y + result.height).toBeCloseTo(a()[0].y)
+  })
+  it('tracks hand spacing and translation independently of detection order', () => {
+    const result = frame()!, narrower = frame(open(320, 1), open(680, -1))!
+    expect(narrower.width).toBeCloseTo(result.width - .2)
+    expect(frame(open(320, 1, 420), open(880, -1, 420))!.y).toBeCloseTo(result.y + .1)
+    expect(frame(b(), a(), [l, r])).toEqual(result)
+  })
+  it('accepts crossed arms and a vertically arranged pair in portrait', () => {
+    expect(frame(open(780, 1), open(220, -1))?.shape).toBe('quad')
+    const hands = [open(320, 1, 280, 700, 1000), open(320, -1, 740, 700, 1000)]
+    expect(recognizer.recognize(hands, .7, undefined, [r, l])?.shape).toBe('quad')
+  })
+  it('rejects backs, a single reversed palm and unreliable handedness', () => {
+    expect(frame(a(), b(), [l, r])).toBeNull()
+    expect(frame(a(), b(), [r, r])).toBeNull()
+    expect(frame(open(220, 1), open(780, 1), [r, r])).toBeNull()
+    expect(frame(a(), b(), [[{ ...r[0], score: .51 }], l])).toBeNull()
+    expect(frame(a(), b(), [[], l])).toBeNull()
+    expect(read(a(), b())).toBeNull()
+  })
+  it('rejects edge-on palms using projected area and 3D tilt', () => {
+    const side = a().map(p => ({ x: .22 + (p.x - .22) * .12, y: p.y }))
+    expect(frame(side, b())).toBeNull()
+    const world = [a(), b()].map((hand, n) => hand.map(p => ({
+      x: p.x * aspect, y: p.y, z: n === 0 ? 3 * (p.x - .22) * aspect : 0,
+    })))
+    expect(recognizer.recognize([a(), b()], aspect, world, [r, l])).toBeNull()
+  })
+  it('rejects overlapping hands, a single palm, a folded thumb, a fist and mixed poses', () => {
+    expect(frame(open(500, 1), open(505, -1))).toBeNull()
+    expect(recognizer.recognize([a()], aspect, undefined, [r])).toBeNull()
+    const thumbIn = a()
+    thumbIn[4] = { ...thumbIn[13] }
+    expect(frame(thumbIn, b())).toBeNull()
+    const fist = a()
+    for (const base of [1, 5, 9, 13, 17]) fist[base + 3] = { ...fist[base] }
+    expect(frame(fist, b())).toBeNull()
+    expect(frame(a(), right())).toBeNull()
   })
 })
 

@@ -105,7 +105,7 @@ export class CameraSession {
         }
         const hands = detection?.landmarks ?? []
         const aspect = video.videoWidth / video.videoHeight
-        const candidate = this.recognizer.recognize(hands, aspect, detection?.worldLandmarks)
+        const candidate = this.recognizer.recognize(hands, aspect, detection?.worldLandmarks, detection?.handedness)
         const roi = this.tracker.update(candidate, now, aspect, hands.length < 2)
         this.renderer.render(roi, hands, settings.mirrored, settings.debug, settings, now)
         this.frameCount++

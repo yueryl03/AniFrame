@@ -4,7 +4,11 @@ import { calculateHourglass, calculateROI } from './polygon'
 export { calculateROI }
 
 interface Joint extends Point { z: number }
+interface HandSide { categoryName: string; score: number }
+interface OpenPalm { kind: 'open'; side: string; joints: Joint[]; centre: Point; palm: number }
+const palmBase = [0, 5, 9, 13, 17]
 const delta = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y })
+const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 const boneLength = (a: Joint, b: Joint) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
@@ -41,7 +45,25 @@ function blend(a: Point, b: Point, weight: number): Point {
   return { x: a.x + (b.x - a.x) * weight, y: a.y + (b.y - a.y) * weight }
 }
 
-function readHand(landmarks: Hand, aspect: number, world?: readonly Joint[]) {
+function palmFacesCamera(h: Joint[], metric: readonly Joint[], palm: number, side: HandSide) {
+  if (!(side.score >= 0.55)) return false
+  const across = delta(h[5], h[17])
+  // An open thumb extends towards or beyond the index edge of the palm.
+  if (dot(delta(h[4], h[17]), across) < 0.70 * dot(across, across)) return false
+  const i = delta(h[5], h[0]), p = delta(h[17], h[0])
+  const area = i.x * p.y - i.y * p.x
+  // MediaPipe's Right palm has negative winding in source image coordinates.
+  // Use handedness, not position on screen; preview mirroring happens later.
+  const sign = side.categoryName === 'Right' ? -1 : side.categoryName === 'Left' ? 1 : 0
+  if (sign * area < 0.20 * palm * palm) return false
+  const [wrist, index, little] = [metric[0], metric[5], metric[17]]
+  const a = delta(index, wrist), b = delta(little, wrist)
+  const az = index.z - wrist.z, bz = little.z - wrist.z
+  const nx = a.y * bz - az * b.y, ny = az * b.x - a.x * bz, nz = a.x * b.y - a.y * b.x
+  return Math.abs(nz) > 0.5 * Math.hypot(nx, ny, nz)
+}
+
+function readHand(landmarks: Hand, aspect: number, world?: readonly Joint[], side?: HandSide) {
   if (landmarks.length !== 21 || landmarks.some(p =>
     !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z ?? 0))) return null
   const h = landmarks.map(p => ({ x: p.x * aspect, y: p.y, z: (p.z ?? 0) * aspect }))
@@ -53,18 +75,30 @@ function readHand(landmarks: Hand, aspect: number, world?: readonly Joint[]) {
   const metric = world?.length === 21 && world.every(p =>
     Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) && palmLength(world) > 1e-5 ? world : h
   const scale = palmLength(metric)
-  const thumb = finger(metric, 1), index = finger(metric, 5), middle = finger(metric, 9)
+  const thumb = finger(metric, 1)
   if (thumb.straightness < 0.65 || thumb.reach < 0.45 * scale) return null
-  const isCurled = (base: number) => finger(metric, base).straightness < 0.76 ||
-    boneLength(metric[0], metric[base + 3]) < 1.06 * boneLength(metric[0], metric[base + 1])
-  const tuckedOutside = Number(isCurled(13)) + Number(isCurled(17))
+  const fingers = [5, 9, 13, 17].map(base => {
+    const shape = finger(metric, base)
+    const curled = shape.straightness < 0.76 ||
+      boneLength(metric[0], metric[base + 3]) < 1.06 * boneLength(metric[0], metric[base + 1])
+    return { ...shape, curled }
+  })
+  const [index, middle, ring, little] = fingers
+  const tuckedOutside = Number(ring.curled) + Number(little.curled)
+  const centre = {
+    x: palmBase.reduce((sum, i) => sum + h[i].x, 0) / palmBase.length,
+    y: palmBase.reduce((sum, i) => sum + h[i].y, 0) / palmBase.length,
+  }
+  if (fingers.every(f => !f.curled)) {
+    if (!side || thumb.straightness < 0.80 || !fingers.every(f => f.straightness >= 0.84) ||
+        !palmFacesCamera(h, metric, palm, side)) return null
+    return { kind: 'open', side: side.categoryName, joints: h, centre, palm } satisfies OpenPalm
+  }
   const indexReady = index.straightness >= 0.75 && index.reach >= 0.60 * scale && distance(h[8], h[5]) > 0.28 * palm
   const middleReady = middle.straightness >= 0.77 && middle.reach >= 0.66 * scale &&
-    distance(h[12], h[9]) > 0.28 * palm && !isCurled(9)
+    distance(h[12], h[9]) > 0.28 * palm && !middle.curled
   if (!indexReady && !middleReady) return null
-  // The fallback requires curled ring and little fingers. Two open palms
-  // cannot frame, even when the relaxed thumb is well separated.
-  if (tuckedOutside + Number(indexReady && isCurled(9)) < 2) return null
+  if (tuckedOutside + Number(indexReady && middle.curled) < 2) return null
 
   const thumbTip = tipEstimate(h, 4, palm)
   let pointerBase: Point = indexReady ? h[5] : h[9]
@@ -80,12 +114,29 @@ function readHand(landmarks: Hand, aspect: number, world?: readonly Joint[]) {
   const tips = [thumbTip, pointer]
   const rays = [delta(thumbTip, h[2]), delta(pointer, pointerBase)]
   if (distance(thumbTip, pointer) < 0.60 * palm || Math.abs(cosine(rays[0], rays[1])) > 0.90) return null
-  const palmJoints = [h[0], h[5], h[9], h[13], h[17]]
-  const centre = {
-    x: palmJoints.reduce((sum, p) => sum + p.x, 0) / palmJoints.length,
-    y: palmJoints.reduce((sum, p) => sum + p.y, 0) / palmJoints.length,
+  return { kind: 'corner' as const, tips, rays, centre, palm }
+}
+
+function openPalmFrame(a: OpenPalm, b: OpenPalm, aspect: number) {
+  if (a.side === b.side) return null
+  const gap = distance(a.centre, b.centre)
+  if (gap < 1.1 * Math.max(a.palm, b.palm)) return null
+  const along = { x: (b.centre.x - a.centre.x) / gap, y: (b.centre.y - a.centre.y) / gap }
+  const across = { x: -along.y, y: along.x }
+  // Use the inner palm edges for the gap and each hand's full silhouette for
+  // its side length. These axes rotate with the pair, including in portrait.
+  const edge = (hand: OpenPalm, inward: number) => {
+    const inset = Math.max(...palmBase.map(i => inward * dot(delta(hand.joints[i], hand.centre), along)))
+    const heights = hand.joints.map(p => dot(delta(p, hand.centre), across))
+    const corners = [Math.min(...heights), Math.max(...heights)].map(t => ({
+      x: (hand.centre.x + inward * inset * along.x + t * across.x) / aspect,
+      y: hand.centre.y + inward * inset * along.y + t * across.y,
+    }))
+    return { inset, corners }
   }
-  return { tips, rays, centre, palm }
+  const first = edge(a, 1), second = edge(b, -1)
+  if (first.inset + second.inset >= gap) return null
+  return calculateROI([...first.corners, ...second.corners])
 }
 
 function facesFrame(rays: Point[], direction: Point) {
@@ -97,14 +148,19 @@ export class GestureRecognizer {
   private joinedTips = false
   private twisted = false
 
-  recognize(hands: readonly Hand[], aspect: number, worldHands?: readonly (readonly Joint[])[]): ROI | null {
+  recognize(hands: readonly Hand[], aspect: number, worldHands?: readonly (readonly Joint[])[],
+    handedness?: readonly (readonly HandSide[])[]): ROI | null {
     const previouslyJoined = this.joinedTips
     const previouslyTwisted = this.twisted
     this.joinedTips = false
     this.twisted = false
     if (hands.length !== 2 || !Number.isFinite(aspect) || aspect <= 0) return null
-    const a = readHand(hands[0], aspect, worldHands?.[0]), b = readHand(hands[1], aspect, worldHands?.[1])
+    const a = readHand(hands[0], aspect, worldHands?.[0], handedness?.[0]?.[0])
+    const b = readHand(hands[1], aspect, worldHands?.[1], handedness?.[1]?.[0])
     if (!a || !b) return null
+    if (a.kind === 'open' || b.kind === 'open') {
+      return a.kind === 'open' && b.kind === 'open' ? openPalmFrame(a, b, aspect) : null
+    }
     const palm = Math.min(a.palm, b.palm)
     if (distance(a.centre, b.centre) < 0.8 * palm) return null
 

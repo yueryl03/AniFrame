@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HandLandmarkerResult } from '@mediapipe/tasks-vision'
 import { HandSearch } from '../src/tracking/HandSearch'
 
-type Detection = Pick<HandLandmarkerResult, 'landmarks' | 'worldLandmarks'>
-const empty: Detection = { landmarks: [], worldLandmarks: [] }
+type Detection = Pick<HandLandmarkerResult, 'landmarks' | 'worldLandmarks' | 'handedness'>
+const empty: Detection = { landmarks: [], worldLandmarks: [], handedness: [] }
 
 function observation(x: number, y: number): Detection {
   const hand = Array.from({ length: 21 }, (_, i) => ({ x, y: y - .007 * i, z: -.1, visibility: 1 }))
-  return { landmarks: [hand], worldLandmarks: [hand.map(p => ({ ...p, x: p.x / 10 }))] }
+  const label = x < .5 ? 'Left' : 'Right'
+  return { landmarks: [hand], worldLandmarks: [hand.map(p => ({ ...p, x: p.x / 10 }))],
+    handedness: [[{ categoryName: label, displayName: label, index: 0, score: .98 }]] }
 }
 
 function setup(width = 960, height = 480) {
@@ -39,6 +41,7 @@ describe('local hand reacquisition', () => {
     expect(result.landmarks[1][0].x).toBeCloseTo(.4 * 528 / 960)
     expect(result.landmarks[0][0].z).toBeCloseTo(-.1 * 528 / 960)
     expect(result.worldLandmarks).toEqual([right.worldLandmarks[0], left.worldLandmarks[0]])
+    expect(result.handedness).toEqual([right.handedness[0], left.handedness[0]])
   })
   it('deduplicates the same hand seen in the overlap and expires missed observations', () => {
     const { detect, infer } = setup()
@@ -65,7 +68,7 @@ describe('local hand reacquisition', () => {
   it('keeps full-frame detections while both hands remain visible', () => {
     const { detect, infer, drawImage } = setup()
     const a = observation(.3, .5), b = observation(.7, .5)
-    infer.mockReturnValue({ landmarks: [...a.landmarks, ...b.landmarks], worldLandmarks: [...a.worldLandmarks, ...b.worldLandmarks] })
+    infer.mockReturnValue({ landmarks: [...a.landmarks, ...b.landmarks], worldLandmarks: [...a.worldLandmarks, ...b.worldLandmarks], handedness: [...a.handedness, ...b.handedness] })
     for (const t of [100, 400, 720, 1050]) expect(detect(t).landmarks).toHaveLength(2)
     expect(drawImage).not.toHaveBeenCalled()
   })

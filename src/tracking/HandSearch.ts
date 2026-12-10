@@ -1,7 +1,7 @@
 import type { HandLandmarkerResult, NormalizedLandmark } from '@mediapipe/tasks-vision'
 import type { ROI } from './types'
 
-type Detection = Pick<HandLandmarkerResult, 'landmarks' | 'worldLandmarks'>
+type Detection = Pick<HandLandmarkerResult, 'landmarks' | 'worldLandmarks' | 'handedness'>
 type Window = Pick<ROI, 'x' | 'y' | 'width' | 'height'>
 type Infer = (input: HTMLCanvasElement, timestamp: number) => Detection
 
@@ -71,8 +71,9 @@ export class HandSearch {
         z: p.z * win.width / width,
       }))),
       worldLandmarks: observed.worldLandmarks,
+      handedness: observed.handedness,
     }
-    const pair = { landmarks: [...latest.landmarks], worldLandmarks: [...latest.worldLandmarks] }
+    const pair = { landmarks: [...latest.landmarks], worldLandmarks: [...latest.worldLandmarks], handedness: [...latest.handedness] }
     // Use only the immediately preceding complementary window. Never feed
     // a merged pair back into the cache or keep hands from before a pause.
     if (this.previous && now > this.previous.time && now - this.previous.time <= 150) {
@@ -82,6 +83,7 @@ export class HandSearch {
         if (pair.landmarks.some(h => samePalm(h, hand, width / height))) continue
         pair.landmarks.push(hand)
         pair.worldLandmarks.push(other.worldLandmarks[i] ?? [])
+        pair.handedness.push(other.handedness[i] ?? [])
       }
     }
     this.previous = { result: latest, time: now }
