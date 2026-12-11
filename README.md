@@ -4,6 +4,31 @@
 
 AniFrame is a browser-based gesture-controlled camera. Form a frame with both hands to fill the selected polygon with lavender (`#AE79EE`). In **Effect processor**, choose a colour fill, the **Cyberpunk** or **Pixel art** filter, or the **Anime**, **Mosaic** and **Candy** neural styles. All effects support opacity and the numbered hand overlay.
 
+## Live effects
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Candy</strong><br>
+      <a href="docs/screenshots/candy.jpg"><img src="docs/screenshots/candy.jpg" alt="Candy adds bright, painterly colours inside a tapered frame across the eyes."></a>
+    </td>
+    <td align="center" width="50%">
+      <strong>Mosaic</strong><br>
+      <a href="docs/screenshots/mosaic.jpg"><img src="docs/screenshots/mosaic.jpg" alt="Mosaic creates a stained-glass effect between the fingertips."></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Cyberpunk</strong><br>
+      <a href="docs/screenshots/cyberpunk.jpg"><img src="docs/screenshots/cyberpunk.jpg" alt="Cyberpunk traces neon edges inside a diagonal hand frame."></a>
+    </td>
+    <td align="center" width="50%">
+      <strong>Animated rainbow</strong><br>
+      <a href="docs/screenshots/animated-rainbow.jpg"><img src="docs/screenshots/animated-rainbow.jpg" alt="A rainbow gradient fills the quadrilateral between both thumbs and index fingers."></a>
+    </td>
+  </tr>
+</table>
+
 ## Run locally
 
 Use Node.js 22.12 or later and npm. From the project directory run these commands.
